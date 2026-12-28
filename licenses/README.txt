@@ -10,7 +10,7 @@ ATRAC3/ATRAC3+ decoder (music, sound of the movies): from FFmpeg, in the standal
 OpenH264 decoder (pictures of the movies): Copyright (c) 2013, Cisco Systems. BSD 2-Clause, see OpenH264.txt.
   Built from source, reduced to the decoder.
 
-stb_image (pictures): public domain, by Sean Barrett
+stb_image (pictures) and stb_truetype (lettering): public domain, by Sean Barrett
 
 BIZ UDMincho (fonts\BIZUDMincho-Regular.ttf)
   Copyright 2022 The BIZ UDMincho Project Authors. SIL Open Font License 1.1, see fonts\OFL.txt.
