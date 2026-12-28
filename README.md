@@ -7,7 +7,7 @@ Both games run in one program, without an emulator.
 
 ## Status
 
-**Version 0.3.0, a test release.** Both games run from the title to every ending. This was checked with automated runs that had help in battle, so nobody has yet reported a complete playthrough by hand. Expect bugs, and keep a backup of your saves (the folders `saves` and `saves II`).
+**Version 0.4.0, a test release.** Both games run from the title to every ending. This was checked with automated runs that had help in battle, so nobody has yet reported a complete playthrough by hand. Expect bugs, and keep a backup of your saves (the folders `saves` and `saves II`).
 
 ## Requirements
 
@@ -54,6 +54,16 @@ The translation is not part of this project. Please report translation problems 
 The mouse works too. Left-click confirms and right-click cancels.
 On the town map, Cancel opens Status. Inside a place or a puzzle, Cancel leaves it.
 
+### Picture
+
+The game is drawn at the resolution of your window, with sharp lettering. The settings (F1) have the original look too:
+
+| Setting | |
+|---|---|
+| Resolution | Native draws at the size of the window. Original draws at the PSP's 480 x 272 and enlarges the result. |
+| Font | Modern or Original. The modern font needs Native resolution and the folder `fonts`. |
+| Smooth Scaling | Off shows hard pixels. |
+
 ### Clear data
 
 Save clear data when you finish the first game. The second game finds it by itself when you start a new game.
@@ -83,6 +93,7 @@ The code in `src` and `tools` is under the [MIT License](LICENSE). Third-party p
 - [SDL 3](https://www.libsdl.org/)
 - ATRAC3 and ATRAC3+ decoder from [FFmpeg](https://ffmpeg.org/), in the standalone form by [PPSSPP](https://github.com/hrydgard/ppsspp)
 - [OpenH264](https://github.com/cisco/openh264) decoder by Cisco
-- [stb_image](https://github.com/nothings/stb) by Sean Barrett
+- [stb_image and stb_truetype](https://github.com/nothings/stb) by Sean Barrett
+- [BIZ UDMincho](https://github.com/googlefonts/morisawa-biz-ud-mincho) font by Morisawa, SIL Open Font License
 
 This is a fan project, not affiliated with or endorsed by FromSoftware. King's Field is a trademark of its owner.

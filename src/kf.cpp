@@ -221,8 +221,8 @@ bool KField::start(Disc &d, Sound &s, const Keys &k, const std::string &file, st
         }
         english = plain * 2 > (int)g.texts.size();
     }
-    cv.assign(W_ * 272, 0xff000000);
-    out = cv;
+    cv = Shot();
+    out = finished();
     err.clear();
     reset();
     return true;
@@ -622,7 +622,7 @@ void KField::change(int s, int f, int ms, uint32_t col, bool back) {
         lastError = "no scene " + std::to_string(s);
         return;
     }
-    before = f && ms > 0 ? bare : out;
+    remember(f && ms > 0 ? bare : out);
     if (b != blk)
         for (int i = 0; i < 64; i++)
             clearLayer(i);
@@ -722,8 +722,7 @@ void KField::reset() {
     calls.clear();
     for (int i = 0; i < 64; i++)
         clearLayer(i);
-    before.assign(W_ * 272, 0xff000000);
-    out = bare = before;
+    out = bare = before = plain = std::make_shared<Shot>();
     hudOff = 0;
     saveUi = 0;
     fx = 0;
@@ -2043,9 +2042,9 @@ bool KField::unpack(const Bytes &b) {
     }
     if (r.bad || blockOf(s) < 0 || !record(s))
         return false;
-    std::vector<uint32_t> keep = out;
+    ShotPtr keep = out;
     change(s, 2, 600, 0, true);
-    before = keep;
+    remember(keep);
     film.close();
     vars = v;
     memcpy(tmp, t, sizeof tmp);
@@ -2086,96 +2085,25 @@ bool KField::unpack(const Bytes &b) {
     return true;
 }
 // ---------------------------------------------------------------- drawing
-void KField::quad(const Image *im, int u, int v, int w, int h, const Mat &m, float dx, float dy, float dw, float dh,
+void KField::quad(ImagePtr im, int u, int v, int w, int h, const Mat &m, float dx, float dy, float dw, float dh,
                   uint32_t col, int blend) {
-    float A = col >> 24;
-    if (A <= 0 || w <= 0 || h <= 0 || dw == 0 || dh == 0)
+    if (!(col >> 24) || w <= 0 || h <= 0 || dw == 0 || dh == 0)
         return;
-    float det = m.a * m.d - m.b * m.c;
-    if (fabsf(det) < 1e-9f)
-        return;
-    float X0 = 1e9f, Y0 = 1e9f, X1 = -1e9f, Y1 = -1e9f;
-    for (int i = 0; i < 4; i++) {
-        float x = dx + (i & 1 ? dw : 0), y = dy + (i & 2 ? dh : 0), X = m.a * x + m.b * y + m.x,
-              Y = m.c * x + m.d * y + m.y;
-        X0 = std::min(X0, X);
-        X1 = std::max(X1, X);
-        Y0 = std::min(Y0, Y);
-        Y1 = std::max(Y1, Y);
-    }
-    int x0 = std::max(0, (int)floorf(X0)), x1 = std::min<int>(W_, (int)ceilf(X1)), y0 = std::max(0, (int)floorf(Y0)),
-        y1 = std::min(272, (int)ceilf(Y1));
-    float ia = m.d / det, ib = -m.b / det, ic = -m.c / det, id = m.a / det;
-    float cr = (col & 255) / 255.f, cg = (col >> 8 & 255) / 255.f, cb = (col >> 16 & 255) / 255.f, ca = A / 255.f;
-    bool exact = m.b == 0 && m.c == 0 && fabsf(fabsf(m.a * dw) - w) < .01f && fabsf(fabsf(m.d * dh) - h) < .01f;
-    float kx = w / dw, ky = h / dh;
-    const uint32_t *src = im ? im->px.data() : nullptr;
-    int IW = im ? im->w : 0, IH = im ? im->h : 0;
-    for (int y = y0; y < y1; y++) {
-        float py = y + .5f - m.y;
-        for (int x = x0; x < x1; x++) {
-            float px_ = x + .5f - m.x, lx = ia * px_ + ib * py - dx, ly = ic * px_ + id * py - dy;
-            float su = lx * kx, sv = ly * ky;
-            if (su < 0 || sv < 0 || su >= w || sv >= h)
-                continue;
-            float r = 255, g_ = 255, b = 255, a = 1;
-            if (src) {
-                if (exact) {
-                    int sx = u + (int)su, sy = v + (int)sv;
-                    if (sx >= IW || sy >= IH)
-                        continue;
-                    uint32_t c = src[sy * IW + sx];
-                    a = (c >> 24) / 255.f;
-                    if (a <= 0)
-                        continue;
-                    r = c & 255;
-                    g_ = c >> 8 & 255;
-                    b = c >> 16 & 255;
-                } else {
-                    float fu = su - .5f, fv = sv - .5f;
-                    int iu = (int)floorf(fu), iv = (int)floorf(fv);
-                    float tx = fu - iu, ty = fv - iv;
-                    float R = 0, G = 0, B_ = 0, AA = 0;
-                    for (int k = 0; k < 4; k++) {
-                        int sx = u + std::max(0, std::min(w - 1, iu + (k & 1))),
-                            sy = v + std::max(0, std::min(h - 1, iv + (k >> 1)));
-                        if (sx >= IW || sy >= IH)
-                            continue;
-                        float q = (k & 1 ? tx : 1 - tx) * (k >> 1 ? ty : 1 - ty);
-                        uint32_t c = src[sy * IW + sx];
-                        float al = (c >> 24) / 255.f * q;
-                        AA += al;
-                        R += (c & 255) * al;
-                        G += (c >> 8 & 255) * al;
-                        B_ += (c >> 16 & 255) * al;
-                    }
-                    if (AA <= .001f)
-                        continue;
-                    a = AA;
-                    r = R / AA;
-                    g_ = G / AA;
-                    b = B_ / AA;
-                }
-            }
-            a *= ca;
-            r *= cr;
-            g_ *= cg;
-            b *= cb;
-            uint32_t &d = cv[y * W_ + x];
-            float D0 = d & 255, D1 = d >> 8 & 255, D2 = d >> 16 & 255;
-            float n0, n1, n2;
-            if (blend == 2) {
-                n0 = std::min(255.f, D0 + r * a);
-                n1 = std::min(255.f, D1 + g_ * a);
-                n2 = std::min(255.f, D2 + b * a);
-            } else {
-                n0 = D0 + (r - D0) * a;
-                n1 = D1 + (g_ - D1) * a;
-                n2 = D2 + (b - D2) * a;
-            }
-            d = 0xff000000 | (uint32_t)(n0 + .5f) | (uint32_t)(n1 + .5f) << 8 | (uint32_t)(n2 + .5f) << 16;
-        }
-    }
+    Op o;
+    o.kind = Op::QUAD;
+    o.im = im;
+    o.u = u;
+    o.v = v;
+    o.w = w;
+    o.h = h;
+    o.m = m;
+    o.x = dx;
+    o.y = dy;
+    o.dw = dw;
+    o.dh = dh;
+    o.col = col;
+    o.add = blend == 2;
+    cv.add(o);
 }
 void KField::skin(int i, float x, float y, float w, float h, uint32_t col) {
     const uint8_t *b = &g.skin[0];
@@ -2185,7 +2113,7 @@ void KField::skin(int i, float x, float y, float w, float h, uint32_t col) {
     int t = rd16(e);
     if (t > 2)
         return;
-    quad(&tex[t], rd16(e + 4), rd16(e + 6), rd16(e + 8), rd16(e + 10), Mat(), x, y, w, h, col, 1);
+    quad(borrowed(tex[t]), rd16(e + 4), rd16(e + 6), rd16(e + 8), rd16(e + 10), Mat(), x, y, w, h, col, 1);
 }
 // letters: a tag #m[number] draws one of the font's small pictures, #c[RRGGBB] their color, #b makes them bold
 struct Piece {
@@ -2313,6 +2241,10 @@ void KField::wordsAt(const std::string &s, const Mat &m, float x, float y, uint3
                      int limit) {
     if (s.empty() || !(col >> 24))
         return;
+    if (face) {
+        sharpWords(s, m, x, y, col, shade, blend, limit);
+        return;
+    }
     char kk[40];
     snprintf(kk, 40, "%08x%08x%d|", col | 0xff000000, shade, limit > 9999 ? 9999 : limit);
     std::string id = kk + s;
@@ -2407,7 +2339,45 @@ void KField::wordsAt(const std::string &s, const Mat &m, float x, float y, uint3
     }
     auto im = made[id].im;
     if (im)
-        quad(im.get(), 0, 0, im->w, im->h, m, x, y, im->w, im->h, (col & 0xff000000) | 0xffffff, blend);
+        quad(im, 0, 0, im->w, im->h, m, x, y, im->w, im->h, (col & 0xff000000) | 0xffffff, blend);
+}
+void KField::sharpWords(const std::string &s, const Mat &m, float x, float y, uint32_t col, uint32_t shade, int blend,
+                        int limit) {
+    float grow = sqrtf(fabsf(m.a * m.d - m.b * m.c)); // letters are made for the size they have on the screen
+    int n = 0;
+    uint32_t A = col >> 24;
+    int last = 0;
+    float line = 0;
+    for (auto &q : pieces(s, col | 0xff000000)) {
+        if (n++ >= limit)
+            break;
+        int code = q.code == '"' && (q.y != line || TypeFace::opens(last)) ? TypeFace::OPEN : q.code;
+        last = q.code;
+        line = q.y;
+        if (q.code == 0x8140 || q.code == ' ')
+            continue;
+        uint32_t ink = A << 24 | (q.col & 0xffffff), under = ((shade >> 24) * A / 255) << 24 | (shade & 0xffffff);
+        float X = x + q.x, Y = y + q.y;
+        auto L = q.code >> 16 ? nullptr : face->letter(code, 16 * grow * zoom, q.bold);
+        if (L) {
+            if (!L->body)
+                continue;
+            float k = 16.f / L->size;
+            for (int i = shade >> 24 ? 0 : 1; i < 2; i++) {
+                auto &im = i ? L->body : L->shade;
+                size_t had = cv.ops.size();
+                quad(im, 0, 0, im->w, im->h, m, X + L->x * k, Y + L->y * k, im->w * k, im->h * k, i ? ink : under,
+                     blend);
+                if (cv.ops.size() > had)
+                    cv.ops.back().text = true;
+            }
+        } else if (ImagePtr im = shape(q.code)) {
+            if (shade >> 24)
+                quad(im, 0, 0, im->w, im->h, m, X + 1, Y + 1, im->w, im->h, under, blend);
+            for (int i = 0; i <= (int)q.bold; i++)
+                quad(im, 0, 0, im->w, im->h, m, X + i, Y, im->w, im->h, ink, blend);
+        }
+    }
 }
 void KField::words(const std::string &s, float x, float y, float k, uint32_t col, uint32_t shade, int limit) {
     Mat m;
@@ -2447,7 +2417,7 @@ void KField::frame2(float x, float y, float w, float h, float a) {
     skin(45, R, B - e, 16, e, c);
 }
 void KField::paint() {
-    std::fill(cv.begin(), cv.end(), 0xff000000);
+    cv = Shot();
     const float cX[3] = {0, 240, 480}, cY[3] = {0, 136, 272};
     static const int order[64] = {0,  1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15,
                                   16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31,
@@ -2519,7 +2489,7 @@ void KField::paint() {
                     n.b = -n.b;
                     n.d = -n.d;
                 }
-                quad(im.get(), e.u, e.v, e.w, e.h, n, 0, 0, e.w, e.h, col, l.blend);
+                quad(im, e.u, e.v, e.w, e.h, n, 0, 0, e.w, e.h, col, l.blend);
             } else {
                 std::string s;
                 float x = e.x, y = e.y;
@@ -2558,12 +2528,14 @@ void KField::paint() {
             }
         }
     }
-    bare = cv;
+    bare = plain = finished();
     if (phase == 0)
         return;
     if (veil > 0) {
+        Shot now = cv;
         fill(0, 0, W_, 272, veilCol & 0xffffff, veil);
-        bare.swap(cv);
+        bare = plain = finished();
+        cv = now;
     }
     // the game takes the status bar and the menu away for as long as one place changes into the next with an effect
     bool hud = !(fx && block == MOVE) && !hudOff;
@@ -2613,7 +2585,7 @@ void KField::paint() {
                     auto &R = g.rects[q.list];
                     int i = v == 0xffff ? 0 : v;
                     if (i >= 0 && i < (int)R.size())
-                        quad(&g.sub, R[i].x, R[i].y, R[i].w, R[i].h, Mat(), X + q.x, Y + q.y, R[i].w, R[i].h,
+                        quad(borrowed(g.sub), R[i].x, R[i].y, R[i].w, R[i].h, Mat(), X + q.x, Y + q.y, R[i].w, R[i].h,
                              0xffffffff, 1);
                 }
             } else if (t == 2) {
@@ -2719,7 +2691,8 @@ void KField::paint() {
                     m.y = 272;
                 }
                 const uint8_t *e = &g.skin[rd32(&g.skin[16]) + 16 * 46];
-                quad(&tex[2], rd16(e + 4), rd16(e + 6), rd16(e + 8), rd16(e + 10), m, 0, 0, 240, 136, A | 0xffffff, 1);
+                quad(borrowed(tex[2]), rd16(e + 4), rd16(e + 6), rd16(e + 8), rd16(e + 10), m, 0, 0, 240, 136,
+                     A | 0xffffff, 1);
             }
         }
         if (b.frame)
@@ -2754,7 +2727,7 @@ void KField::paint() {
     }
     if (pointer() && icon.ok()) {
         int f = (int)(Player::frame / 3 % 4);
-        blit(icon, f * 32, regionOk(regionAt2(cx, cy)) ? 0 : 32, 32, 32, (int)cx - tipX, (int)cy - tipY);
+        blit(borrowed(icon), f * 32, regionOk(regionAt2(cx, cy)) ? 0 : 32, 32, 32, cx - tipX, cy - tipY);
     }
 }
 int KField::savesFound() {
@@ -2892,9 +2865,11 @@ void KField::drawSaves() {
 }
 void KField::draw() {
     if (film.playing()) {
-        cv = bare = film.px;
+        cv = Shot();
+        blit(film.image, 0, 0, W_, 272, 0, 0);
+        bare = plain = finished();
         drawSaves();
-        out = cv;
+        out = finished();
         return;
     }
     if (phase == 0 && !saveUi && block != TEXT && block != DIALOG)
@@ -2902,51 +2877,36 @@ void KField::draw() {
     paint();
     if (fx && block == MOVE) {
         float t = (float)std::min(1., fxT / fxMs);
-        std::vector<uint32_t> now = cv;
-        auto mix = [](uint32_t a, uint32_t b, int k) {
-            return (((a & 0xff00ff) * (256 - k) + (b & 0xff00ff) * k) >> 8 & 0xff00ff) |
-                   (((a & 0xff00) * (256 - k) + (b & 0xff00) * k) >> 8 & 0xff00) | 0xff000000;
-        };
+        ShotPtr now = finished();
+        cv = Shot();
         if (fx == 2) {
-            if (t < .5f)
-                cv = before;
+            place(t < .5f ? before : now);
             fill(0, 0, W_, 272, fxCol & 0xffffff, t < .5f ? t * 2 : 2 - t * 2);
         } else if (fx >= 3 && fx <= 6) {
-            for (int y = 0; y < 272; y++)
-                for (int x = 0; x < W_; x++) {
-                    float p = fxDir == 0   ? x / 480.f
-                              : fxDir == 1 ? 1 - x / 480.f
-                              : fxDir == 2 ? y / 272.f
-                                           : 1 - y / 272.f;
-                    if (p >= t)
-                        cv[y * W_ + x] = before[y * W_ + x];
-                }
-        } else if (fx >= 9) {
-            int dx = 0, dy = 0, s = (int)(t * (fxDir < 2 ? 480 : 272));
+            place(now);
             if (fxDir == 0)
-                dx = s;
+                place(before, 1, 0, 0, t * 480);
             else if (fxDir == 1)
-                dx = -s;
+                place(before, 1, 0, 0, 0, 0, (1 - t) * 480 + .001f);
             else if (fxDir == 2)
-                dy = s;
+                place(before, 1, 0, 0, 0, t * 272);
             else
-                dy = -s;
-            for (int y = 0; y < 272; y++)
-                for (int x = 0; x < W_; x++) {
-                    int X = x - dx, Y = y - dy;
-                    bool in = X >= 0 && Y >= 0 && X < 480 && Y < 272;
-                    cv[y * W_ + x] = in ? before[Y * W_ + X] : now[((Y + 544) % 272) * W_ + (X + 960) % 480];
-                }
+                place(before, 1, 0, 0, 0, 0, 480, (1 - t) * 272 + .001f);
+        } else if (fx >= 9) {
+            float whole = fxDir < 2 ? 480.f : 272.f,
+                  s = (fxDir & 1 ? -1 : 1) * (zoom > 1 ? t * whole : floorf(t * whole)),
+                  n = s + (fxDir & 1 ? whole : -whole);
+            place(before, 1, fxDir < 2 ? s : 0, fxDir < 2 ? 0 : s);
+            place(now, 1, fxDir < 2 ? n : 0, fxDir < 2 ? 0 : n);
         } else {
-            int k = (int)(t * 256);
-            for (size_t i = 0; i < cv.size(); i++)
-                cv[i] = mix(before[i], cv[i], k);
+            place(before);
+            place(now, t);
         }
-        bare = cv;
+        bare = finished();
     }
     drawSaves();
     if (!fx || block == MOVE || phase > 0)
-        out = cv;
+        out = finished();
 }
 std::vector<Input> KField::choices() {
     std::vector<Input> v;

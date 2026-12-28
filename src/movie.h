@@ -2,6 +2,7 @@
 #pragma once
 #include "data.h"
 #include "sound.h"
+#include <memory>
 class ISVCDecoder;
 struct ATRAC3PContext;
 struct Movie {
@@ -9,7 +10,7 @@ struct Movie {
     bool step(double seconds);
     void close();
     bool playing() const { return dec != nullptr; }
-    std::vector<uint32_t> px;
+    std::shared_ptr<const Image> image; // 480 x 272
     ~Movie() { close(); }
 
   private:
@@ -29,6 +30,13 @@ struct Movie {
     bool over = false;
     std::vector<std::vector<uint32_t>> ready;
     std::vector<float> bl, br;
+    void show(std::vector<uint32_t> &&p) {
+        auto i = std::make_shared<Image>();
+        i->w = 480;
+        i->h = 272;
+        i->px = std::move(p);
+        image = i;
+    }
     bool demux();
     bool picture();
     void sound();

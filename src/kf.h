@@ -41,35 +41,19 @@ struct KField : Player {
     int under() const { return calls.empty() ? scene : calls[0].scene; }
     std::string blockTitle(int b);
     int sceneCount() const { return nScenes; }
-    struct Option {
-        std::string name;
-        std::function<std::string()> value;
-        std::function<void(int)> change;
-    };
-    std::vector<Option> options;
     std::vector<std::string> games;
     int chosen = -1;
     std::string clearFile; // settings screen, choice of the game, the finished game's data for Additional II
-    void openScreen(int kind) {
-        saveUi = kind;
-        saveSel = 0;
-        sure = -1;
-        fromMenu = true;
-    }
     void pickSave(int i) { saveSel = i; }
     bool swapReady() const {
         return phase == 2 && frames.empty() && queue2.empty() && block == NONE && !wait && waitLayer < 0 &&
                !film.playing();
     }
     void note2(const std::string &s) {
-        for (int y = 250; y < 268; y++)
-            for (int x = 8; x < 20 + (int)s.size() * 8; x++)
-                out[y * 480 + x] = 0xff000000;
-        std::vector<uint32_t> k = cv;
-        cv = out;
+        cv = *out;
+        fill(8, 250, 12 + (int)s.size() * 8, 18, 0, 1);
         words(s, 14, 251, 1, 0xffffffff, 0xff000000);
-        out = cv;
-        cv = k;
+        out = finished();
     }
     std::vector<std::string> trail;
     std::string report() const; // for bug reports
@@ -108,7 +92,7 @@ struct KField : Player {
     const uint8_t *record(int s) const;
     enum { W_ = 480 };
     int fxDir = 0, fxDirNext = 0, hudOff = 0;
-    std::vector<uint32_t> bare;
+    ShotPtr bare;
     void effectSys(int i);
     void sound(int which);
     const Command *command(int id) const;
@@ -215,15 +199,14 @@ struct KField : Player {
     int regionAt2(float x, float y) const;
     void menuBox(float &l, float &t, float &r, float &b) const;
     int menuTop() const;
-    struct Mat {
-        float a = 1, b = 0, c = 0, d = 1, x = 0, y = 0;
-    };
-    void quad(const Image *im, int u, int v, int w, int h, const Mat &m, float dx, float dy, float dw, float dh,
+    void quad(ImagePtr im, int u, int v, int w, int h, const Mat &m, float dx, float dy, float dw, float dh,
               uint32_t col, int blend);
     void skin(int i, float x, float y, float w, float h, uint32_t col = 0xffffffff);
     void words(const std::string &s, float x, float y, float scale, uint32_t col, uint32_t shade, int limit = 1 << 30);
     void wordsAt(const std::string &s, const Mat &m, float x, float y, uint32_t col, uint32_t shade, int blend,
                  int limit = 1 << 30);
+    void sharpWords(const std::string &s, const Mat &m, float x, float y, uint32_t col, uint32_t shade, int blend,
+                    int limit);
     float wide(const std::string &s) const;
     int tall(const std::string &s) const;
     std::string wrap2(const std::string &s, int px) const;

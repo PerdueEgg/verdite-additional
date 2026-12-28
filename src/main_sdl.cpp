@@ -2,6 +2,7 @@
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 #include "player.h"
+#include "gpu.h"
 #ifdef KFA
 #include "kf.h"
 #endif
@@ -9,7 +10,9 @@
 #include <utility>
 #include <cstring>
 #include <ctime>
-static const char *const VERSION = "0.3.0";
+static const char *const VERSION = "0.4.0";
+static Disc disc;
+static Sound snd; // the game stops its sound when it ends, so it has to be made first
 #ifdef KFA
 static KField game;
 static const char *const NAME = "Verdite Additional",
@@ -20,8 +23,6 @@ static Player game;
 static const char *const NAME = "Adventure Player", *const ASK = "Select your Adventure Player (Japan) .iso file.",
                          *const WRONG = "This file is not Adventure Player (Japan).";
 #endif
-static Disc disc;
-static Sound snd;
 static Keys keys;
 static std::string base, isoPath;
 #ifdef KFA
@@ -33,7 +34,8 @@ static int gameNo = 2;
 static std::string workbook;
 static bool wantEnglish = true;
 #endif
-static bool full = false, smooth = true;
+static bool full = false, smooth = true, native = true, modern = true; // modern: the sharp font
+static TypeFace face;
 static std::string readText(const std::string &p) {
     std::string s;
     if (FILE *f = open_utf8(p)) {
@@ -85,6 +87,10 @@ static void loadIni() {
             full = atoi(v.c_str()) != 0;
         else if (k == "Smoothing")
             smooth = atoi(v.c_str()) != 0;
+        else if (k == "Resolution")
+            native = v != "Original";
+        else if (k == "Font")
+            modern = v != "Original";
         else if (k == "MusicVolume")
             snd.music = SDL_clamp(atoi(v.c_str()), 0, 100) / 100.f;
         else if (k == "EffectsVolume")
@@ -97,16 +103,18 @@ static void saveIni() {
         const std::string *a = gameNo == 2 ? others : paths, *b = gameNo == 2 ? paths : others;
         fprintf(f,
                 "Game=%d\r\nLanguage=%s\r\nFullscreen=%d\r\nSmoothing=%d\r\nMusicVolume=%d\r\nEffectsVolume=%"
-                "d\r\nDiscI=%s\r\nDiscIEnglish=%s\r\nDiscII=%s\r\nDiscIIEnglish=%s\r\n",
+                "d\r\nDiscI=%s\r\nDiscIEnglish=%s\r\nDiscII=%s\r\nDiscIIEnglish=%s\r\nResolution=%s\r\nFont=%s\r\n",
                 gameNo, wantEnglish ? "English" : "Japanese", full, smooth, (int)(snd.music * 100 + .5f),
-                (int)(snd.effects * 100 + .5f), a[0].c_str(), a[1].c_str(), b[0].c_str(), b[1].c_str());
+                (int)(snd.effects * 100 + .5f), a[0].c_str(), a[1].c_str(), b[0].c_str(), b[1].c_str(),
+                native ? "Native" : "Original", modern ? "Modern" : "Original");
         fclose(f);
 #else
         fprintf(f,
                 "Disc=%s\r\nWorkbook=%s\r\nLanguage=%s\r\nGame=%d\r\nFullscreen=%d\r\nSmoothing=%d\r\n"
-                "MusicVolume=%d\r\nEffectsVolume=%d\r\n",
+                "MusicVolume=%d\r\nEffectsVolume=%d\r\nResolution=%s\r\nFont=%s\r\n",
                 isoPath.c_str(), workbook.c_str(), wantEnglish ? "English" : "Japanese", gameNo, full, smooth,
-                (int)(snd.music * 100 + .5f), (int)(snd.effects * 100 + .5f));
+                (int)(snd.music * 100 + .5f), (int)(snd.effects * 100 + .5f), native ? "Native" : "Original",
+                modern ? "Modern" : "Original");
         fclose(f);
 #endif
     }
@@ -272,7 +280,7 @@ static bool findDisc() {
 #ifdef KFA
 static bool wantReport = false;
 // F12: picture, saved position and a short text in the folder "reports", to send along with a bug report
-static void writeReport(KField &g) {
+static void writeReport(KField &g, SDL_Surface *s) {
     char d[40];
     time_t t = time(nullptr);
     strftime(d, 40, "%Y-%m-%d %H%M%S", localtime(&t));
@@ -280,7 +288,7 @@ static void writeReport(KField &g) {
     SDL_CreateDirectory(p.c_str());
     p += std::string("/") + d;
     SDL_CreateDirectory(p.c_str());
-    if (SDL_Surface *s = SDL_CreateSurfaceFrom(480, 272, SDL_PIXELFORMAT_ABGR8888, g.out.data(), 480 * 4)) {
+    if (s) {
         SDL_SavePNG(s, (p + "/picture.png").c_str());
         SDL_DestroySurface(s);
     }
@@ -338,6 +346,8 @@ int main(int argc, char **argv) {
         return 1;
     }
     SDL_SetRenderVSync(r, 1);
+    const char *kind = SDL_GetRendererName(r); // without a graphics card only the original resolution works
+    bool card = kind && strcmp(kind, "software");
     if (!full) {
         SDL_Rect u;
         if (SDL_GetDisplayUsableBounds(SDL_GetDisplayForWindow(w), &u)) {
@@ -348,6 +358,7 @@ int main(int argc, char **argv) {
             }
         }
     }
+    face.load(base + "fonts/BIZUDMincho-Regular.ttf"); // without it the game's own letters stay
     if (argc > 1 && argv[1][0] != '-')
         tryDisc(argv[1]);
 #ifdef KFA
@@ -464,17 +475,34 @@ int main(int argc, char **argv) {
     Uint64 last = SDL_GetTicksNS();
     double due = 0;
     const double T = 1e9 / 60;
-#ifdef KFA
+
+    auto sharp = [&] { return native && card && modern && face.ok(); };
     auto volume = [](float &v, int d) { v = SDL_clamp(SDL_roundf(v * 10) + d, 0.f, 10.f) / 10; };
     auto percent = [](float v) { return std::to_string((int)(v * 100 + .5f)); };
     game.options = {
         {"Music Volume", [&] { return percent(snd.music); }, [&](int d) { volume(snd.music, d); }},
         {"Effects Volume", [&] { return percent(snd.effects); }, [&](int d) { volume(snd.effects, d); }},
+#ifdef KFA
         {"Language", [&] { return std::string(wantEnglish ? "English" : "Japanese"); }, [&](int) { swapLanguage(); }},
+#else
+        {"Language", [&] { return std::string(game.translated() ? "English" : "Japanese"); },
+         [&](int) {
+             wantEnglish = !game.translated();
+             language(wantEnglish);
+         }},
+#endif
         {"Full Screen", [&] { return std::string(full ? "On" : "Off"); },
          [&](int) {
              full = !full;
              SDL_SetWindowFullscreen(w, full);
+         }},
+        {"Resolution", [&] { return std::string(native && card ? "Native" : "Original"); },
+         [&](int) { native = !native; }},
+        // at the original resolution there is no room for the sharp letters
+        {"Font", [&] { return std::string(sharp() ? "Modern" : "Original"); },
+         [&](int) {
+             modern = !sharp();
+             native = native || modern;
          }},
         {"Smooth Scaling", [&] { return std::string(smooth ? "On" : "Off"); },
          [&](int) {
@@ -482,6 +510,22 @@ int main(int argc, char **argv) {
              SDL_SetTextureScaleMode(t, smooth ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST);
          }}};
     SDL_SetEventEnabled(SDL_EVENT_TEXT_INPUT, false);
+    Gpu gpu;
+    gpu.r = r;
+    auto show = [&] {
+        int ow, oh;
+        SDL_GetCurrentRenderOutputSize(r, &ow, &oh);
+        float s = SDL_min(ow / 480.f, oh / 272.f);
+        SDL_FRect d = {(ow - 480 * s) / 2, (oh - 272 * s) / 2, 480 * s, 272 * s};
+        SDL_SetRenderDrawColor(r, 0, 0, 0, 255);
+        SDL_RenderClear(r);
+        if (native && card) {
+            gpu.smooth = smooth;
+            gpu.draw(*game.out, d);
+        } else
+            SDL_RenderTexture(r, t, nullptr, &d);
+    };
+#ifdef KFA
     int noteLeft = 0;
 #endif
     int smoke = argc > 1 && !strcmp(argv[argc - 1], "-smoke") ? 600 : 0;
@@ -497,6 +541,10 @@ int main(int argc, char **argv) {
                 my = (y - (oh - 272 * s) / 2) / s;
             };
             switch (e.type) {
+                case SDL_EVENT_RENDER_DEVICE_RESET:
+                case SDL_EVENT_RENDER_TARGETS_RESET:
+                    gpu.forget();
+                    break;
                 case SDL_EVENT_QUIT:
                     run = false;
                     break;
@@ -525,14 +573,18 @@ int main(int argc, char **argv) {
                         }
                         break;
                     }
+                    if (k == SDLK_F1 && !e.key.repeat) {
+#ifdef KFA
+                        if (game.idle() || (game.reading() && !game.uiMode()))
+#else
+                        if (!game.uiMode())
+#endif
+                            game.openScreen(4);
+                        break;
+                    }
 #ifdef KFA
                     if (k == SDLK_F2 && !e.key.repeat) {
                         swapLanguage();
-                        break;
-                    }
-                    if (k == SDLK_F1 && !e.key.repeat) {
-                        if (game.idle())
-                            game.openScreen(4);
                         break;
                     }
                     if (k == SDLK_F12 && !e.key.repeat) {
@@ -696,6 +748,10 @@ int main(int argc, char **argv) {
                 }
             }
 #endif
+            static int ui = 0;
+            if (ui == 4 && game.uiMode() != 4)
+                saveIni(); // the settings were left
+            ui = game.uiMode();
             float a = in.sx, b = in.sy;
             in = Input();
             in.sx = a;
@@ -704,11 +760,19 @@ int main(int argc, char **argv) {
             stepped = true;
         }
         if (stepped) {
+            int ow, oh;
+            SDL_GetCurrentRenderOutputSize(r, &ow, &oh);
+            game.zoom = native && card ? SDL_max(1.f, SDL_min(ow / 480.f, oh / 272.f)) : 1.f;
+            game.face = sharp() ? &face : nullptr;
             game.draw();
 #ifdef KFA
             if (wantReport) {
                 wantReport = false;
-                writeReport(game);
+                if (!native || !card)
+                    SDL_UpdateTexture(t, nullptr, game.out->pixels().data(), 480 * 4);
+                show();
+                SDL_Surface *s = SDL_RenderReadPixels(r, nullptr);
+                writeReport(game, s);
                 noteLeft = 90;
             }
             if (noteLeft > 0) {
@@ -716,7 +780,8 @@ int main(int argc, char **argv) {
                 game.note2("Report saved");
             }
 #endif
-            SDL_UpdateTexture(t, nullptr, game.out.data(), 480 * 4);
+            if (!native || !card)
+                SDL_UpdateTexture(t, nullptr, game.out->pixels().data(), 480 * 4);
             bool hide = !mouse || (game.pointer() && mx >= 0 && my >= 0);
             if (hide == SDL_CursorVisible()) {
                 if (hide)
@@ -725,13 +790,7 @@ int main(int argc, char **argv) {
                     SDL_ShowCursor();
             }
         }
-        int ow, oh;
-        SDL_GetCurrentRenderOutputSize(r, &ow, &oh);
-        float s = SDL_min(ow / 480.f, oh / 272.f);
-        SDL_FRect d = {(ow - 480 * s) / 2, (oh - 272 * s) / 2, 480 * s, 272 * s};
-        SDL_SetRenderDrawColor(r, 0, 0, 0, 255);
-        SDL_RenderClear(r);
-        SDL_RenderTexture(r, t, nullptr, &d);
+        show();
         SDL_RenderPresent(r);
         if (SDL_GetWindowFlags(w) & SDL_WINDOW_MINIMIZED)
             SDL_Delay(15);

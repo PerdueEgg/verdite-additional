@@ -28,8 +28,8 @@ bool Player::start(Disc &d, Sound &s, const Keys &k, const std::string &game, st
         return false;
     original = words();
     english_ = false;
-    cv.assign(W * H, 0xff000000);
-    out = cv;
+    cv = Shot();
+    out = before = plain = finished();
     reset();
     return true;
 }
@@ -83,21 +83,19 @@ bool Player::loadSkin(Disc &d, int fid, std::string &err) {
         for (size_t i = 0; i < plt.size(); i++)
             plt[i] = rd32(&x[4 * i]);
     }
-    auto kept = cv;
+    shapes.clear();
     for (int c = 33; c < 127; c++) { // how wide each letter really is
-        cv.assign(W * H, 0);
-        glyph(c, 0, 0, 0xffffff, 1);
         int l = 16, r = -1;
-        for (int y = 0; y < 24; y++)
-            for (int x = 0; x < 16; x++)
-                if ((cv[y * W + x] & 255) > 100) {
-                    l = std::min(l, x);
-                    r = std::max(r, x);
-                }
+        if (ImagePtr m = shape(c))
+            for (int y = 0; y < m->h; y++)
+                for (int x = 0; x < std::min(16, m->w); x++)
+                    if ((int)((m->at(x, y) >> 24) / 255.f * 256) * 255 >> 8 > 100) {
+                        l = std::min(l, x);
+                        r = std::max(r, x);
+                    }
         inkL[c] = (int8_t)(r < 0 ? 0 : l);
         inkW[c] = (int8_t)(r < 0 ? 0 : r - l + 1);
     }
-    cv = kept;
     Bytes ic;
     if (d.read("/PSP_GAME/USRDIR/Layout/Cursor/icon_01.icn", ic) && ic.size() > 0x80)
         gim_decode(&ic[0x80], ic.size() - 0x80, icon);
@@ -123,7 +121,7 @@ void Player::reset() {
     veil = 0;
     scene = -1;
     saveUi = 0;
-    before.assign(W * H, 0xff000000);
+    before = std::make_shared<Shot>();
     fx = 0;
     if (snd)
         snd->stopAll();
@@ -272,6 +270,10 @@ void Player::setEnglish(const Translation *t) {
             put(w.cmds[i], "command#%02d", g.cmds[i].id, 0);
         for (size_t i = 0; i < w.items.size(); i++)
             put(w.items[i], "item#%03d", (int)i, 0);
+        for (size_t i = 0; i < w.texts.size(); i++) // a text that is just the name of an item
+            for (size_t j = 0; j < w.items.size() && w.texts[i] == original.texts[i]; j++)
+                if (w.texts[i] == original.items[j] && w.items[j] != original.items[j])
+                    w.texts[i] = w.items[j];
         for (size_t i = 0; i < w.folders.size(); i++)
             put(w.folders[i], "folder#%d", (int)i, 0);
         for (int i = 0; i < 3; i++)
@@ -369,7 +371,7 @@ void Player::enter(int s, bool ev) {
             queue.push_back({(int)i, false, 0});
 }
 void Player::go(int s, int f, int ms, uint32_t col, bool fresh) {
-    before = out;
+    remember(out);
     enter(s, fresh);
     veil = veilTo = 0;
     flashes = shake = 0;
@@ -866,7 +868,12 @@ void Player::updateText(const Input &in) {
     }
 }
 bool Player::saveScreen(Input &in) {
-    int n = 8;
+    int n = saveUi == 4 ? (int)options.size() : 8;
+    if (n < 1) {
+        saveUi = 0;
+        return true;
+    }
+    saveSel = std::max(0, std::min(saveSel, n - 1));
     if (in.up)
         saveSel = (saveSel + n - 1) % n, sound(2);
     if (in.down)
@@ -885,6 +892,16 @@ bool Player::saveScreen(Input &in) {
     if (in.back) {
         saveUi = 0;
         sound(1);
+        return true;
+    }
+    if (saveUi == 4) {
+        int d = in.right || in.wheel > 0 ? 1 : in.left || in.wheel < 0 ? -1 : 0;
+        if (hit)
+            d = in.click && in.mx < 300 ? -1 : 1;
+        if (d) {
+            options[saveSel].change(d);
+            sound(2);
+        }
         return true;
     }
     if (sure != saveSel)
@@ -1409,7 +1426,7 @@ bool Player::unpack(const Bytes &data) {
     }
     if (r.bad || s < 0 || s >= (int)g.scenes.size())
         return false;
-    before = out;
+    remember(out);
     vars = v;
     enter(s, false);
     run = ru;
@@ -1440,39 +1457,54 @@ bool Player::unpack(const Bytes &data) {
     return true;
 }
 // ---------------------------------------------------------------- drawing
-void Player::px(int x, int y, uint32_t c, float a) {
-    if (x < clipL || y < 0 || x >= clipR || y >= H || a <= 0)
-        return;
-    uint32_t &d = cv[y * W + x];
-    int k = (int)(a * 256);
-    if (k >= 256) {
-        d = c | 0xff000000;
-        return;
-    }
-    uint32_t rb = ((d & 0xff00ff) * (256 - k) + (c & 0xff00ff) * k) >> 8 & 0xff00ff,
-             gg = ((d & 0xff00) * (256 - k) + (c & 0xff00) * k) >> 8 & 0xff00;
-    d = rb | gg | 0xff000000;
-}
-void Player::blit(const Image &m, int sx, int sy, int w, int h, int dx, int dy, float a) {
-    for (int y = 0; y < h; y++)
-        for (int x = 0; x < w; x++) {
-            if (sx + x >= m.w || sy + y >= m.h || sx + x < 0 || sy + y < 0)
-                continue;
-            uint32_t c = m.at(sx + x, sy + y);
-            px(dx + x, dy + y, c, (c >> 24) / 255.f * a);
-        }
+void Player::blit(ImagePtr m, int sx, int sy, int w, int h, float dx, float dy, float a) {
+    Op o;
+    o.im = m;
+    o.u = sx;
+    o.v = sy;
+    o.w = w;
+    o.h = h;
+    o.x = dx;
+    o.y = dy;
+    o.a = a;
+    o.l = (float)clipL;
+    o.r = (float)clipR;
+    cv.add(o);
 }
 void Player::fill(int x, int y, int w, int h, uint32_t c, float a) {
-    for (int j = 0; j < h; j++)
-        for (int i = 0; i < w; i++)
-            px(x + i, y + j, c, a);
+    Op o;
+    o.x = (float)x;
+    o.y = (float)y;
+    o.w = w;
+    o.h = h;
+    o.col = c & 0xffffff;
+    o.a = a;
+    o.l = (float)clipL;
+    o.r = (float)clipR;
+    cv.add(o);
+}
+void Player::place(const ShotPtr &p, float a, float dx, float dy, float l, float t, float r, float b) {
+    Op o;
+    o.kind = Op::SHOT;
+    o.shot = p;
+    o.a = a;
+    o.x = dx;
+    o.y = dy;
+    o.l = l;
+    o.t = t;
+    o.r = r;
+    o.b = b;
+    cv.add(o);
+}
+void Player::remember(const ShotPtr &p) { // the picture that the next effect starts from
+    before = p->deep > 12 && plain ? plain : p;
 }
 void Player::sprite(const char *n, int x, int y, float a) {
     auto i = spr.find(n);
     if (i == spr.end() || i->second.t < 0 || i->second.t > 3)
         return;
     const Spr &s = i->second;
-    blit(tex[s.t], s.x, s.y, s.w, s.h, x, y, a);
+    blit(borrowed(tex[s.t]), s.x, s.y, s.w, s.h, x, y, a);
 }
 void Player::put(const char *n, float a) {
     auto i = pos.find(n);
@@ -1486,7 +1518,22 @@ void Player::put(const char *n, float a) {
         for (int x = 0; x < std::max(1, p.nx); x++)
             sprite(p.s.c_str(), p.x + x * s->second.w, p.y + y * s->second.h, a);
 }
-void Player::glyph(int code, int x, int y, uint32_t col, float a) {
+ImagePtr Player::shape(int code) {
+    auto i = shapes.find(code);
+    if (i != shapes.end())
+        return i->second;
+    auto make = [&](int u, int v, int w, int h, int t, int pl) {
+        auto m = std::make_shared<Image>();
+        m->w = w;
+        m->h = h;
+        m->px.assign(std::max(0, w * h), 0xffffff);
+        for (int j = 0; j < h; j++)
+            for (int k = 0; k < w; k++)
+                m->px[j * w + k] |= plt[pl * 256 + fontIx[t][(v + j) * 512 + u + k]] & 0xff000000;
+        return shapes[code] = m;
+    };
+    if (code >> 16)
+        return make((code & 15) * 16, (code >> 4 & 15) * 16, 16, 16, 1, 3);
     int n = rd16(&ccm[16]);
     uint32_t ro = rd32(&ccm[20]), go = rd32(&ccm[24]);
     const uint8_t *e = nullptr;
@@ -1499,17 +1546,56 @@ void Player::glyph(int code, int x, int y, uint32_t col, float a) {
         }
     }
     if (!e)
-        return;
+        return shapes[code] = nullptr;
     int u = (int)(rdf(e) * 512 + .5f), v = (int)(rdf(e + 4) * 512 + .5f), w = (int)(rdf(e + 8) * 512 + .5f) - u,
         h = (int)(rdf(e + 12) * 512 + .5f) - v, pg = rd16(e + 22);
-    const Bytes &ix = fontIx[pg >> 2 & 1];
-    int pl = pg & 3;
-    for (int j = 0; j < h; j++)
-        for (int i = 0; i < w; i++) {
-            int k = ix[(v + j) * 512 + u + i];
-            uint32_t c = plt[pl * 256 + k];
-            px(x + i, y + j, col, (c >> 24) / 255.f * a);
-        }
+    return make(u, v, w, h, pg >> 2 & 1, pg & 3);
+}
+void Player::glyph(int code, int x, int y, uint32_t col, float a) {
+    ImagePtr m = shape(code);
+    if (!m)
+        return;
+    blit(m, 0, 0, m->w, m->h, (float)x, (float)y, a);
+    cv.ops.back().mono = true;
+    cv.ops.back().col = col & 0xffffff;
+}
+void Player::sharp(int code, float x, float y, uint32_t col, float a, bool bold, bool shadow) {
+    auto L = face->letter(code, 16 * zoom, bold);
+    if (!L || !L->body)
+        return;
+    Op o;
+    o.kind = Op::QUAD;
+    o.text = true;
+    o.w = L->body->w;
+    o.h = L->body->h;
+    float k = 16.f / L->size;
+    o.x = x + L->x * k;
+    o.y = y + L->y * k;
+    o.dw = o.w * k;
+    o.dh = o.h * k;
+    o.l = (float)clipL;
+    o.r = (float)clipR;
+    if (shadow) {
+        o.im = L->shade;
+        o.col = (uint32_t)(a * .8f * 255 + .5f) << 24;
+        cv.add(o);
+    }
+    o.im = L->body;
+    o.col = (uint32_t)(a * 255 + .5f) << 24 | (col & 0xffffff);
+    cv.add(o);
+}
+float Player::advance(int code) const { // of the sharp letters
+    if (code > 255)
+        return 16;
+    if (!english_ || code > 127)
+        return 8;
+    if (code == ' ')
+        return 5;
+    if (!face->has(code))
+        return (float)letter(code);
+    float l, r;
+    face->ink(code, l, r);
+    return r - l + .45f; // as wide as the game's own letters on the whole
 }
 struct Walker {
     const std::string &s;
@@ -1582,13 +1668,17 @@ int Player::count(const std::string &s) const {
         n += w.kind == 1;
     return n;
 }
-int Player::width(const std::string &s) const {
+int Player::width(const std::string &s, bool own) const {
     Walker w{s};
-    int n = 0, m = 0;
+    own = own || !face;
+    float n = 0, m = 0;
     bool bold = false, fixed = false;
     while (w.next()) {
         if (w.kind == 1)
-            n += fixed ? w.code > 255 ? 16 : 8 : letter(w.code) + (bold && english_ && w.code < 256);
+            n += (fixed ? w.code > 255 ? 16 : 8
+                  : own ? letter(w.code)
+                        : advance(w.code)) +
+                 (!fixed && bold && english_ && w.code < 256);
         if (w.kind == 7)
             fixed = true;
         if (w.kind == 5)
@@ -1598,7 +1688,7 @@ int Player::width(const std::string &s) const {
             n = 0;
         }
     }
-    return std::max(m, n);
+    return (int)ceilf(std::max(m, n) - .01f);
 }
 std::string Player::wrapText(const std::string &s, int cols) const {
     std::string o;
@@ -1616,7 +1706,7 @@ std::string Player::wrapText(const std::string &s, int cols) const {
                 size_t k = line.find(' ', j == 0 ? 0 : j + 1);
                 std::string word = line.substr(j, k == std::string::npos ? k : k - j);
                 j = k == std::string::npos ? line.size() : k;
-                if (now.size() > in.size() && width(now + word) > most) {
+                if (now.size() > in.size() && width(now + word, true) > most) {
                     o += now + '\n';
                     now = in;
                     word.erase(0, word.find_first_not_of(' '));
@@ -1650,26 +1740,40 @@ std::string Player::wrapText(const std::string &s, int cols) const {
 }
 int Player::say(const std::string &s, int x, int y, uint32_t col, float a, int limit, int wrap, int lh, bool sh) {
     Walker w{s};
-    int cx_ = x, n = 0;
+    float cx_ = (float)x;
+    int n = 0;
     uint32_t c = col;
     bool bold = false, fixed = false;
+    int last = 0;
     (void)wrap;
     while (w.next()) {
         if (w.kind == 1) {
+            int code = w.code == '"' && TypeFace::opens(last) ? TypeFace::OPEN : w.code;
+            last = w.code;
             if (n++ >= limit)
                 break;
-            int g_ = fixed ? w.code > 255 ? 16 : 8 : letter(w.code) + (bold && english_ && w.code < 256),
-                left = !fixed && english_ && w.code < 128 ? inkL[w.code] : 0;
-            if (w.code != 0x8140 && w.code != ' ') {
+            float g_ = (fixed  ? w.code > 255 ? 16 : 8
+                        : face ? advance(w.code)
+                               : letter(w.code)) +
+                       (!fixed && bold && english_ && w.code < 256);
+            if (w.code == 0x8140 || w.code == ' ') {
+            } else if (face && face->has(code)) {
+                float l = 0, r = 0;
+                if (!fixed && english_ && w.code < 128)
+                    face->ink(code, l, r);
+                sharp(code, cx_ - l, (float)y, c, a, bold, sh);
+            } else {
+                int left = !fixed && english_ && w.code < 128 ? inkL[w.code] : 0, X = (int)cx_ - left;
                 if (sh)
-                    glyph(w.code, cx_ - left + 1, y + 1, 0, a * 0.8f);
-                glyph(w.code, cx_ - left, y, c, a);
+                    glyph(w.code, X + 1, y + 1, 0, a * 0.8f);
+                glyph(w.code, X, y, c, a);
                 if (bold)
-                    glyph(w.code, cx_ - left + 1, y, c, a);
+                    glyph(w.code, X + 1, y, c, a);
             }
             cx_ += g_;
         } else if (w.kind == 2) {
-            cx_ = x;
+            cx_ = (float)x;
+            last = 0;
             y += lh;
         } else if (w.kind == 3)
             c = w.col;
@@ -1756,7 +1860,7 @@ static void scale(const Image &s, Image &d, int w, int h) {
             d.px[y * w + x] = r;
         }
 }
-const Image &Player::picture(int s) {
+ImagePtr Player::picture(int s) {
     auto i = pics.find(s);
     if (i != pics.end())
         return i->second;
@@ -1775,7 +1879,7 @@ const Image &Player::picture(int s) {
         o.h = h;
         o.px.assign(w * h, 0xff000000);
     }
-    return pics[s] = o;
+    return pics[s] = std::make_shared<Image>(std::move(o));
 }
 void Player::drawSaves() {
     const uint32_t white = 0xffffff, gray = 0xa0a0a0;
@@ -1783,8 +1887,17 @@ void Player::drawSaves() {
         fill(0, 0, W, H, 0, .6f);
         box(40, 24, 400, 224);
         fill(40, 24, 400, 224, 0x201808, .75f);
-        center(saveUi == 1 ? "Save" : "Load", 240, 28, white);
-        for (int i = 0; i < 8; i++) {
+        center(saveUi == 1 ? "Save" : saveUi == 4 ? "Settings" : "Load", 240, 28, white);
+        for (int i = 0; saveUi == 4 && i < (int)options.size(); i++) {
+            int y = 53 + i * 24;
+            if (i == saveSel)
+                fill(36, y - 3, 408, 22, 0xc0a060, .5f);
+            say(options[i].name, 60, y, white);
+            say("<", 296, y, gray);
+            center(options[i].value(), 358, y, white);
+            say(">", 412, y, gray);
+        }
+        for (int i = 0; saveUi != 4 && i < 8; i++) {
             std::string n = slotName(i + 1);
             if (saveUi == 1 && i == sure)
                 n = "Overwrite?";
@@ -1798,7 +1911,7 @@ void Player::drawSaves() {
     }
 }
 void Player::render() {
-    std::fill(cv.begin(), cv.end(), 0xff000000);
+    cv = Shot();
     const Scene &s = g.scenes[scene];
     const uint32_t white = 0xffffff, gray = 0xa0a0a0;
     bool free_ = idle();
@@ -1806,16 +1919,16 @@ void Player::render() {
     if (!tc)
         tc = white;
     if (s.full) {
-        const Image &m = picture(scene);
-        blit(m, 0, 0, m.w, m.h, 0, 0);
+        ImagePtr m = picture(scene);
+        blit(m, 0, 0, m->w, m->h, 0, 0);
     } else {
         for (int i = 1; i <= 4; i++) {
             char n[8];
             snprintf(n, 8, "BG_%d_A", i);
             put(n);
         }
-        const Image &m = picture(scene);
-        blit(m, 0, 0, m.w, m.h, 8 + (shake % 2 ? shakeW : shake ? -shakeW : 0), 8);
+        ImagePtr m = picture(scene);
+        blit(m, 0, 0, m->w, m->h, 8 + (shake % 2 ? shakeW : shake ? -shakeW : 0), 8);
         if (veil > 0 && veilPic)
             fill(8, 8, 320, 180, veilCol, veil);
         if ((pending >= 0 || s.direct) && free_) {
@@ -1836,7 +1949,7 @@ void Player::render() {
             int v = get(q.var);
             if (q.type == 0 && q.list < (int)g.rects.size() && v >= 0 && v < (int)g.rects[q.list].size()) {
                 Rect r = g.rects[q.list][v];
-                blit(g.sub, r.x, r.y, r.w, r.h, 340 + q.x, 200 + q.y);
+                blit(borrowed(g.sub), r.x, r.y, r.w, r.h, 340 + q.x, 200 + q.y);
             } else if (q.type == 2 && q.list < (int)g.textLists.size()) {
                 auto &t = g.textLists[q.list];
                 if (v >= 0 && v < (int)t.size())
@@ -1941,28 +2054,25 @@ void Player::render() {
     if (free_ && (pending >= 0 || s.direct || s.full) && icon.ok() && !itemList) {
         int r = regionAt(cx, cy);
         int f = frame / 6 % 4;
-        blit(icon, f * 32, valid(r) ? 0 : 32, 32, 32, (int)cx - 16, (int)cy - 16);
+        blit(borrowed(icon), f * 32, valid(r) ? 0 : 32, 32, 32, cx - 16, cy - 16);
     }
     drawSaves();
 }
 void Player::draw() {
     render();
+    ShotPtr now = plain = finished();
     if (fx && block == MOVE) {
         float t = (float)(fxT / fxMs);
+        cv = Shot();
         if (fx == 1) {
-            for (size_t i = 0; i < cv.size(); i++) {
-                int k = (int)(t * 256);
-                uint32_t a = before[i], b = cv[i];
-                cv[i] = (((a & 0xff00ff) * (256 - k) + (b & 0xff00ff) * k) >> 8 & 0xff00ff) |
-                        (((a & 0xff00) * (256 - k) + (b & 0xff00) * k) >> 8 & 0xff00) | 0xff000000;
-            }
+            place(before);
+            place(now, t);
         } else {
-            if (t < .5f)
-                cv = before;
+            place(t < .5f ? before : now);
             fill(0, 0, W, H, fxCol, t < .5f ? t * 2 : 2 - t * 2);
         }
     }
-    out = cv;
+    out = finished();
 }
 std::vector<Input> Player::choices() {
     std::vector<Input> v;

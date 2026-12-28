@@ -8,7 +8,7 @@ name="VerditeAdditional-$version-win"
 rm -rf "build/$name" "build/$name.zip"
 mkdir -p "build/$name"
 cp build/VerditeAdditional.exe build/SDL3.dll LICENSE "build/$name/"
-cp -r licenses "build/$name/"
+cp -r licenses fonts "build/$name/"
 sed 's/$/\r/' packaging/README.txt > "build/$name/README.txt"
 (cd build && zip -9qr "$name.zip" "$name")
 echo "Built build/$name.zip"

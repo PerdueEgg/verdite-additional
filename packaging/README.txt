@@ -1,4 +1,4 @@
-Verdite Additional 0.3.0
+Verdite Additional 0.4.0
 ========================
 
 A PC port of King's Field Additional and King's Field Additional II (PSP).
@@ -25,6 +25,10 @@ Controls            Keyboard             Controller (Xbox)  PSP
 
   F1 Settings    F2 Language    F5 Save (Back)    F9 Load    F11 Full Screen    F12 Bug Report
   Mouse: left-click confirms, right-click cancels.
+
+Picture
+  F1 has the settings. For the look of the PSP, set Resolution to Original.
+  Keep the folder "fonts" next to the program. Without it the original lettering is used.
 
 Bug reports
   Press F12 where something looks wrong, zip the new folder in "reports" and attach it to an issue:

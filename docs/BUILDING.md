@@ -15,6 +15,9 @@ The result is `build/VerditeAdditional.exe` with `SDL3.dll` next to it. `./packa
 | `src/main_sdl.cpp` | window, sound, controls, disc search, settings |
 | `src/kf.cpp` | King's Field Additional: scenes, scripts, menus, drawing, saves |
 | `src/player.cpp` | base of the engine, and the original Adventure Player format |
+| `src/draw.cpp` | a picture as a list of parts, put together at 480 x 272 in software |
+| `src/gpu.cpp` | the same list drawn on the graphics card at any size |
+| `src/font.cpp` | the sharp lettering; `src/sjis.inc` is the table from Shift JIS to Unicode |
 | `src/data.cpp` | disc image, decryption, pictures, archives |
 | `src/sound.cpp` | music and sound effects |
 | `src/movie.cpp` | movies |
@@ -22,5 +25,5 @@ The result is `build/VerditeAdditional.exe` with `SDL3.dll` next to it. `./packa
 
 The key for the game data is not in the source. The program takes it from the player's own disc (`find_keys` in `data.cpp`).
 
-`tools/headless.cpp` builds natively with `src/{kf,player,data,sound,movie}.cpp`, `third_party/at3/*.cpp` and `third_party/h264/*.cpp`:
+`tools/headless.cpp` builds natively with `src/{kf,player,data,sound,movie,translation,draw,font}.cpp`, `third_party/at3/*.cpp` and `third_party/h264/*.cpp`:
 `headless game.iso FRAMES SEED PICTURE_EVERY OUTPUT_FOLDER [SCENE]`

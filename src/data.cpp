@@ -272,6 +272,7 @@ bool inflate_raw(const uint8_t *d, size_t n, size_t full, std::string &out) {
 }
 bool jpg_decode(const uint8_t *d, size_t n, Image &o) {
     int c;
+    o.id = 0;
     uint8_t *p = stbi_load_from_memory(d, (int)n, &o.w, &o.h, &c, 4);
     if (!p) {
         o.w = 0;
@@ -310,6 +311,7 @@ static void gim_walk(const uint8_t *d, size_t n, size_t p, size_t e, GimPart &im
     }
 }
 bool gim_decode(const uint8_t *d, size_t n, Image &o, Bytes *ind) {
+    o.id = 0;
     if (n < 32 || memcmp(d, "MIG.00", 6))
         return false;
     GimPart im, pal;

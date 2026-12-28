@@ -47,7 +47,7 @@ bool Movie::open(Disc &d, const std::string &n, Sound &s) {
     align = 0;
     bl.assign(4200, 0);
     br = bl;
-    px.assign(480 * 272, 0xff000000);
+    show(std::vector<uint32_t>(480 * 272, 0xff000000));
     snd->filmStart();
     return true;
 }
@@ -207,7 +207,7 @@ bool Movie::step(double dt) {
         sound();
     }
     while (shown <= want && !ready.empty()) {
-        px = std::move(ready.front());
+        show(std::move(ready.front()));
         ready.erase(ready.begin());
         shown++;
     }

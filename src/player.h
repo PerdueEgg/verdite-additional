@@ -3,6 +3,8 @@
 #include "data.h"
 #include "sound.h"
 #include "translation.h"
+#include "draw.h"
+#include "font.h"
 #include <functional>
 #include <set>
 struct Input {
@@ -18,7 +20,9 @@ struct Player {
     Disc *disc = nullptr;
     Sound *snd = nullptr;
     std::string saveDir = "saves";
-    std::vector<uint32_t> out; // the finished picture
+    ShotPtr out;              // the finished picture
+    TypeFace *face = nullptr; // sharp lettering, or null for the game's own
+    float zoom = 1;           // points of the window for one of the game's
     virtual ~Player() {}
     virtual bool start(Disc &d, Sound &s, const Keys &k, const std::string &game, std::string &err);
     virtual void step(const Input &in); // one sixtieth of a second
@@ -54,6 +58,18 @@ struct Player {
     bool translated() const { return english_; }
     void openSaves(bool toSave) {
         saveUi = toSave ? 1 : 2;
+        saveSel = 0;
+        sure = -1;
+        fromMenu = true;
+    }
+    struct Option {
+        std::string name;
+        std::function<std::string()> value;
+        std::function<void(int)> change;
+    };
+    std::vector<Option> options;
+    void openScreen(int kind) {
+        saveUi = kind;
         saveSel = 0;
         sure = -1;
         fromMenu = true;
@@ -136,7 +152,8 @@ struct Player {
         Rect box;
         int rowY;
     } ask;
-    std::vector<uint32_t> before;
+    ShotPtr before, plain;
+    void remember(const ShotPtr &p);
     int fx = 0;
     double fxT = 0, fxMs = 0;
     uint32_t fxCol = 0;
@@ -185,25 +202,31 @@ struct Player {
         int nx, ny;
     };
     std::map<std::string, Pos> pos;
-    std::map<int, Image> pics;
-    const Image &picture(int s);
-    std::vector<uint32_t> cv;
-    void blit(const Image &, int sx, int sy, int w, int h, int dx, int dy, float a = 1);
+    std::map<int, ImagePtr> pics;
+    ImagePtr picture(int s);
+    Shot cv; // the picture in the making
+    ShotPtr finished() const { return std::make_shared<Shot>(cv); }
+    void place(const ShotPtr &p, float a = 1, float dx = 0, float dy = 0, float l = 0, float t = 0, float r = W,
+               float b = H);
+    std::map<int, ImagePtr> shapes;
+    ImagePtr shape(int code); // a letter of the game's own font; from 0x10000 the small pictures
+    void blit(ImagePtr m, int sx, int sy, int w, int h, float dx, float dy, float a = 1);
     void put(const char *name, float a = 1);
     void sprite(const char *n, int x, int y, float a = 1);
     void fill(int x, int y, int w, int h, uint32_t c, float a);
-    void px(int x, int y, uint32_t c, float a);
-    int width(const std::string &s) const;
+    int width(const std::string &s, bool own = false) const; // own: with the game's own letters
     int say(const std::string &s, int x, int y, uint32_t col, float a = 1, int limit = 1 << 30, int wrap = 99,
             int lineH = 18, bool shadow = true);
     void center(const std::string &s, int x, int y, uint32_t col, float a = 1);
     // a name in a space of w pixels: a longer one is cut, or moves along when it is chosen
     void label(const std::string &s, int x, int y, int w, uint32_t col, float a, bool chosen, bool middle = true);
     int letter(int code) const; // width
+    float advance(int code) const;
     int8_t inkL[128] = {}, inkW[128] = {};
     int clipL = 0, clipR = W;
     void askTexts();
     void glyph(int code, int x, int y, uint32_t col, float a);
+    void sharp(int code, float x, float y, uint32_t col, float a, bool bold, bool shadow);
     void box(int x, int y, int w, int h);
     bool loadSkin(Disc &d, int font, std::string &err);
     bool saveScreen(Input &in);

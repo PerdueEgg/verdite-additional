@@ -4,7 +4,7 @@
 static void ppm(const Player &p, const std::string &n) {
     FILE *f = fopen(n.c_str(), "wb");
     fprintf(f, "P6 480 272 255\n");
-    for (uint32_t c : p.out) {
+    for (uint32_t c : p.out->pixels()) {
         fputc(c & 255, f);
         fputc(c >> 8 & 255, f);
         fputc(c >> 16 & 255, f);

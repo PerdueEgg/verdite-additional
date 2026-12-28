@@ -43,6 +43,7 @@ void decrypt(const Keys &k, const uint8_t *in, size_t n, uint8_t *out);
 struct Image {
     int w = 0, h = 0;
     std::vector<uint32_t> px; // RGBA, red in the low byte
+    mutable uint64_t id = 0;  // known to the graphics card by this number; 0 = new or changed
     uint32_t at(int x, int y) const { return px[y * w + x]; }
     bool ok() const { return w > 0; }
 };
