@@ -365,6 +365,7 @@ int main(int argc, char **argv) {
         }
     }
     face.load(base + "fonts/BIZUDMincho-Regular.ttf"); // without it the game's own letters stay
+    face.loadLatin(base + "fonts/BIZUDPMincho-Latin.ttf");
     if (argc > 1 && argv[1][0] != '-')
         tryDisc(argv[1]);
 #ifdef KFA
@@ -566,7 +567,7 @@ int main(int argc, char **argv) {
         int ow, oh;
         SDL_GetCurrentRenderOutputSize(r, &ow, &oh);
         float s = SDL_min(ow / 480.f, oh / 272.f);
-        SDL_FRect d = {(ow - 480 * s) / 2, (oh - 272 * s) / 2, 480 * s, 272 * s};
+        SDL_FRect d = {SDL_floorf((ow - 480 * s) / 2), SDL_floorf((oh - 272 * s) / 2), 480 * s, 272 * s};
         SDL_SetRenderDrawColor(r, 0, 0, 0, 255);
         SDL_RenderClear(r);
         if (native && card) {
@@ -814,7 +815,16 @@ int main(int argc, char **argv) {
             int ow, oh;
             SDL_GetCurrentRenderOutputSize(r, &ow, &oh);
             game.zoom = native && card ? SDL_max(1.f, SDL_min(ow / 480.f, oh / 272.f)) : 1.f;
-            game.face = sharp() ? &face : nullptr;
+            TypeFace *use = sharp() ? &face : nullptr;
+#ifndef KFA
+            static bool begun = false;
+            const bool anew = begun && use != game.face && game.translated();
+            begun = true;
+            game.face = use;
+            if (anew)
+                language(true); // the lines are broken anew for the other letters
+#endif
+            game.face = use;
             for (Uint64 from = SDL_GetTicksNS(); saving >= 0 && SDL_GetTicksNS() - from < 10000000;) {
                 std::string name;
                 ImagePtr m = game.pictureAt(saving, name);

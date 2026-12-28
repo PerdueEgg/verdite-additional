@@ -1559,8 +1559,9 @@ void Player::glyph(int code, int x, int y, uint32_t col, float a) {
     cv.ops.back().mono = true;
     cv.ops.back().col = col & 0xffffff;
 }
-void Player::sharp(int code, float x, float y, uint32_t col, float a, bool bold, bool shadow) {
-    auto L = face->letter(code, 16 * zoom, bold);
+void Player::sharp(int code, bool natural, float x, float y, uint32_t col, float a, bool bold, bool shadow) {
+    float px, py;
+    auto L = face->letter(code, natural, bold, 16 * zoom, x * zoom, y * zoom, px, py);
     if (!L || !L->body)
         return;
     Op o;
@@ -1568,11 +1569,10 @@ void Player::sharp(int code, float x, float y, uint32_t col, float a, bool bold,
     o.text = true;
     o.w = L->body->w;
     o.h = L->body->h;
-    float k = 16.f / L->size;
-    o.x = x + L->x * k;
-    o.y = y + L->y * k;
-    o.dw = o.w * k;
-    o.dh = o.h * k;
+    o.x = px / zoom;
+    o.y = py / zoom;
+    o.dw = o.w / zoom;
+    o.dh = o.h / zoom;
     o.l = (float)clipL;
     o.r = (float)clipR;
     if (shadow) {
@@ -1583,19 +1583,6 @@ void Player::sharp(int code, float x, float y, uint32_t col, float a, bool bold,
     o.im = L->body;
     o.col = (uint32_t)(a * 255 + .5f) << 24 | (col & 0xffffff);
     cv.add(o);
-}
-float Player::advance(int code) const { // of the sharp letters
-    if (code > 255)
-        return 16;
-    if (!english_ || code > 127)
-        return 8;
-    if (code == ' ')
-        return 5;
-    if (!face->has(code))
-        return (float)letter(code);
-    float l, r;
-    face->ink(code, l, r);
-    return r - l + .45f; // as wide as the game's own letters on the whole
 }
 struct Walker {
     const std::string &s;
@@ -1670,14 +1657,14 @@ int Player::count(const std::string &s) const {
 }
 int Player::width(const std::string &s, bool own) const {
     Walker w{s};
-    own = own || !face;
+    const bool natural = face && !own && (english_ || TypeFace::western(s));
     float n = 0, m = 0;
     bool bold = false, fixed = false;
     while (w.next()) {
         if (w.kind == 1)
-            n += (fixed ? w.code > 255 ? 16 : 8
-                  : own ? letter(w.code)
-                        : advance(w.code)) +
+            n += (fixed                              ? w.code > 255 ? 16 : 8
+                  : natural && face->natural(w.code) ? face->advance(w.code, w.i < s.size() ? (unsigned char)s[w.i] : 0)
+                                                     : letter(w.code)) +
                  (!fixed && bold && english_ && w.code < 256);
         if (w.kind == 7)
             fixed = true;
@@ -1706,7 +1693,7 @@ std::string Player::wrapText(const std::string &s, int cols) const {
                 size_t k = line.find(' ', j == 0 ? 0 : j + 1);
                 std::string word = line.substr(j, k == std::string::npos ? k : k - j);
                 j = k == std::string::npos ? line.size() : k;
-                if (now.size() > in.size() && width(now + word, true) > most) {
+                if (now.size() > in.size() && width(now + word) > most) {
                     o += now + '\n';
                     now = in;
                     word.erase(0, word.find_first_not_of(' '));
@@ -1745,6 +1732,7 @@ int Player::say(const std::string &s, int x, int y, uint32_t col, float a, int l
     uint32_t c = col;
     bool bold = false, fixed = false;
     int last = 0;
+    const bool natural = face && (english_ || TypeFace::western(s));
     (void)wrap;
     while (w.next()) {
         if (w.kind == 1) {
@@ -1752,16 +1740,14 @@ int Player::say(const std::string &s, int x, int y, uint32_t col, float a, int l
             last = w.code;
             if (n++ >= limit)
                 break;
-            float g_ = (fixed  ? w.code > 255 ? 16 : 8
-                        : face ? advance(w.code)
-                               : letter(w.code)) +
+            const bool nat = natural && !fixed && face->natural(code);
+            float g_ = (fixed ? w.code > 255 ? 16 : 8
+                        : nat ? face->advance(code, w.i < s.size() ? (unsigned char)s[w.i] : 0)
+                              : letter(w.code)) +
                        (!fixed && bold && english_ && w.code < 256);
             if (w.code == 0x8140 || w.code == ' ') {
-            } else if (face && face->has(code)) {
-                float l = 0, r = 0;
-                if (!fixed && english_ && w.code < 128)
-                    face->ink(code, l, r);
-                sharp(code, cx_ - l, (float)y, c, a, bold, sh);
+            } else if (face && (nat || face->has(code))) {
+                sharp(code, nat, cx_, (float)y, c, a, bold, sh);
             } else {
                 int left = !fixed && english_ && w.code < 128 ? inkL[w.code] : 0, X = (int)cx_ - left;
                 if (sh)

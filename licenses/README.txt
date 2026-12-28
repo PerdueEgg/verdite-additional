@@ -12,5 +12,5 @@ OpenH264 decoder (pictures of the movies): Copyright (c) 2013, Cisco Systems. BS
 
 stb_image (pictures) and stb_truetype (lettering): public domain, by Sean Barrett
 
-BIZ UDMincho (fonts\BIZUDMincho-Regular.ttf)
+BIZ UDMincho (fonts\BIZUDMincho-Regular.ttf) and BIZ UDPMincho (fonts\BIZUDPMincho-Latin.ttf, only the western letters)
   Copyright 2022 The BIZ UDMincho Project Authors. SIL Open Font License 1.1, see fonts\OFL.txt.

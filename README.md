@@ -109,6 +109,6 @@ The code in `src` and `tools` is under the [MIT License](LICENSE). Third-party p
 - ATRAC3 and ATRAC3+ decoder from [FFmpeg](https://ffmpeg.org/), in the standalone form by [PPSSPP](https://github.com/hrydgard/ppsspp)
 - [OpenH264](https://github.com/cisco/openh264) decoder by Cisco
 - [stb_image and stb_truetype](https://github.com/nothings/stb) by Sean Barrett
-- [BIZ UDMincho](https://github.com/googlefonts/morisawa-biz-ud-mincho) font by Morisawa, SIL Open Font License
+- [BIZ UDMincho and UDPMincho](https://github.com/googlefonts/morisawa-biz-ud-mincho) fonts by Morisawa, SIL Open Font License
 
 This is a fan project, not affiliated with or endorsed by FromSoftware. King's Field is a trademark of its owner.

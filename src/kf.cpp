@@ -2120,7 +2120,7 @@ struct Piece {
     int code;
     float x, y, k;
     uint32_t col;
-    bool bold;
+    bool bold, natural = false; // with its own width
 };
 static std::vector<Piece> pieces(const std::string &s, uint32_t col, float *W = nullptr, float *H = nullptr) {
     std::vector<Piece> v;
@@ -2183,9 +2183,66 @@ static std::vector<Piece> pieces(const std::string &s, uint32_t col, float *W = 
         *H = y + 16;
     return v;
 }
+// Gives western letters their natural widths. What stands behind a wider gap, or has no letters in it, keeps its place,
+// so columns and numbers stay below each other.
+static void settle(std::vector<Piece> &v, TypeFace &f, float *W) {
+    float end = 0;
+    auto cell = [](const Piece &q) { return q.code > 255 ? 16.f : 8.f; };
+    auto blank = [](const Piece &q) { return q.code == ' ' || q.code == 0x8140; };
+    for (size_t i = 0; i < v.size();) {
+        if (blank(v[i])) {
+            end = std::max(end, v[i].x + cell(v[i]));
+            i++;
+            continue;
+        }
+        size_t j = i, n = i; // i..j: one part of the line
+        bool letters = false;
+        for (; n < v.size() && v[n].y == v[i].y; n++) {
+            if (blank(v[n]) && (v[n].code != ' ' || (n + 1 < v.size() && blank(v[n + 1]))))
+                break;
+            letters = letters || (v[n].code < 128 && isalpha(v[n].code));
+            j = n + 1;
+        }
+        size_t next = j;
+        while (next < v.size() && v[next].y == v[i].y && blank(v[next]))
+            next++;
+        bool last = next >= v.size() || v[next].y != v[i].y, first = i == 0 || v[i - 1].y != v[i].y;
+        float from = v[i].x, own = v[j - 1].x + cell(v[j - 1]) - from, room = last ? own + 10 : v[next].x - from - 4,
+              x = from;
+        for (size_t q = i; q < j; q++) {
+            Piece &p = v[q];
+            int before = q > i ? v[q - 1].code : 0;
+            bool open = p.code == '"' && (before == TypeFace::OPEN ? false : TypeFace::opens(before));
+            if (open)
+                p.code = TypeFace::OPEN;
+            if (!letters)
+                continue;
+            p.natural = f.natural(p.code);
+            p.x = x;
+            x += first && q == i && open ? 8 // the following lines start below the first letter
+                 : p.natural             ? f.advance(p.code, q + 1 < j ? v[q + 1].code : 0) + (p.bold ? .5f : 0)
+                                         : cell(p);
+        }
+        if (!letters)
+            x = from + own;
+        else if (x - from > std::max(own, room)) {
+            float less = (x - from - std::max(own, room)) / (j - i);
+            for (size_t q = i; q < j; q++)
+                v[q].x -= less * (q - i);
+            x = from + std::max(own, room);
+        }
+        end = std::max(end, x);
+        i = j;
+    }
+    if (W)
+        *W = end;
+}
 float KField::wide(const std::string &s) const {
     float w;
-    pieces(filled(s), 0, &w);
+    std::string t = filled(s);
+    auto v = pieces(t, 0, &w);
+    if (face && TypeFace::western(t))
+        settle(v, *face, &w);
     return w;
 }
 int KField::tall(const std::string &s) const {
@@ -2344,30 +2401,36 @@ void KField::wordsAt(const std::string &s, const Mat &m, float x, float y, uint3
 void KField::sharpWords(const std::string &s, const Mat &m, float x, float y, uint32_t col, uint32_t shade, int blend,
                         int limit) {
     float grow = sqrtf(fabsf(m.a * m.d - m.b * m.c)); // letters are made for the size they have on the screen
-    int n = 0;
+    const bool straight = m.b == 0 && m.c == 0 && m.a > 0 && fabsf(m.a - m.d) < .01f;
+    int n = 0, last = 0;
     uint32_t A = col >> 24;
-    int last = 0;
     float line = 0;
-    for (auto &q : pieces(s, col | 0xff000000)) {
+    auto v = pieces(s, col | 0xff000000);
+    if (TypeFace::western(s))
+        settle(v, *face, nullptr);
+    for (auto &q : v) {
         if (n++ >= limit)
             break;
-        int code = q.code == '"' && (q.y != line || TypeFace::opens(last)) ? TypeFace::OPEN : q.code;
+        int code = q.code == '"' && !q.natural && (q.y != line || TypeFace::opens(last)) ? TypeFace::OPEN : q.code;
         last = q.code;
         line = q.y;
         if (q.code == 0x8140 || q.code == ' ')
             continue;
         uint32_t ink = A << 24 | (q.col & 0xffffff), under = ((shade >> 24) * A / 255) << 24 | (shade & 0xffffff);
         float X = x + q.x, Y = y + q.y;
-        auto L = q.code >> 16 ? nullptr : face->letter(code, 16 * grow * zoom, q.bold);
+        float px = 0, py = 0, k = 1 / (grow * zoom);
+        auto L = q.code >> 16 ? nullptr
+                              : face->letter(code, q.natural, q.bold, 16 / k, straight ? (X * m.a + m.x) * zoom : 0,
+                                             straight ? (Y * m.d + m.y) * zoom : 0, px, py);
         if (L) {
             if (!L->body)
                 continue;
-            float k = 16.f / L->size;
+            px = straight ? (px / zoom - m.x) / m.a : X + px * k;
+            py = straight ? (py / zoom - m.y) / m.d : Y + py * k;
             for (int i = shade >> 24 ? 0 : 1; i < 2; i++) {
                 auto &im = i ? L->body : L->shade;
                 size_t had = cv.ops.size();
-                quad(im, 0, 0, im->w, im->h, m, X + L->x * k, Y + L->y * k, im->w * k, im->h * k, i ? ink : under,
-                     blend);
+                quad(im, 0, 0, im->w, im->h, m, px, py, im->w * k, im->h * k, i ? ink : under, blend);
                 if (cv.ops.size() > had)
                     cv.ops.back().text = true;
             }
