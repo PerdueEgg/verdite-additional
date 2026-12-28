@@ -2,6 +2,7 @@
 #pragma once
 #include "data.h"
 #include "sound.h"
+#include "translation.h"
 #include <functional>
 #include <set>
 struct Input {
@@ -49,6 +50,8 @@ struct Player {
     long unknown = 0, errors = 0;
     std::string lastError;
     std::set<int> seen;
+    void setEnglish(const Translation *t); // null = back to Japanese; works at any time
+    bool translated() const { return english_; }
     void openSaves(bool toSave) {
         saveUi = toSave ? 1 : 2;
         saveSel = 0;
@@ -67,6 +70,17 @@ struct Player {
     }
 
   protected:
+    struct Words { // everything the player can read
+        std::vector<std::string> texts, cmds, items, folders;
+        std::string tabs[3];
+        std::vector<std::vector<std::string>> sceneTexts, sceneCmds;
+    };
+    Words original;
+    std::map<int, std::string> places; // names for the ship's maps, by the scene a spot leads to
+    std::string spot(int region) const;
+    bool english_ = false;
+    Words words() const;
+    void setWords(const Words &w);
     struct Run {
         int ev = -1;
         bool global = false;
@@ -102,6 +116,7 @@ struct Player {
     struct Line {
         std::string s;
         int target = 0, attr = 0;
+        int id = 0, cols = 18;
         bool wait = false, skip = false;
         float speed = 0.25f, pos = 0;
         int ms = 0;
@@ -115,6 +130,8 @@ struct Player {
         int var, n, sel, pos;
         std::string q;
         std::vector<std::string> a;
+        uint32_t w;
+        uint64_t t;
         bool cancel, back, frame;
         Rect box;
         int rowY;
@@ -180,6 +197,12 @@ struct Player {
     int say(const std::string &s, int x, int y, uint32_t col, float a = 1, int limit = 1 << 30, int wrap = 99,
             int lineH = 18, bool shadow = true);
     void center(const std::string &s, int x, int y, uint32_t col, float a = 1);
+    // a name in a space of w pixels: a longer one is cut, or moves along when it is chosen
+    void label(const std::string &s, int x, int y, int w, uint32_t col, float a, bool chosen, bool middle = true);
+    int letter(int code) const; // width
+    int8_t inkL[128] = {}, inkW[128] = {};
+    int clipL = 0, clipR = W;
+    void askTexts();
     void glyph(int code, int x, int y, uint32_t col, float a);
     void box(int x, int y, int w, int h);
     bool loadSkin(Disc &d, int font, std::string &err);

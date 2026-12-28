@@ -26,6 +26,8 @@ bool Player::start(Disc &d, Sound &s, const Keys &k, const std::string &game, st
         s.add(x.first, x.second);
     if (!loadSkin(d, 2, err))
         return false;
+    original = words();
+    english_ = false;
     cv.assign(W * H, 0xff000000);
     out = cv;
     reset();
@@ -81,6 +83,21 @@ bool Player::loadSkin(Disc &d, int fid, std::string &err) {
         for (size_t i = 0; i < plt.size(); i++)
             plt[i] = rd32(&x[4 * i]);
     }
+    auto kept = cv;
+    for (int c = 33; c < 127; c++) { // how wide each letter really is
+        cv.assign(W * H, 0);
+        glyph(c, 0, 0, 0xffffff, 1);
+        int l = 16, r = -1;
+        for (int y = 0; y < 24; y++)
+            for (int x = 0; x < 16; x++)
+                if ((cv[y * W + x] & 255) > 100) {
+                    l = std::min(l, x);
+                    r = std::max(r, x);
+                }
+        inkL[c] = (int8_t)(r < 0 ? 0 : l);
+        inkW[c] = (int8_t)(r < 0 ? 0 : r - l + 1);
+    }
+    cv = kept;
     Bytes ic;
     if (d.read("/PSP_GAME/USRDIR/Layout/Cursor/icon_01.icn", ic) && ic.size() > 0x80)
         gim_decode(&ic[0x80], ic.size() - 0x80, icon);
@@ -134,6 +151,187 @@ const Event *Player::event(const Run &r) const {
         return nullptr;
     const auto &e = r.global ? g.events : g.scenes[scene].events;
     return r.ev < (int)e.size() ? &e[r.ev] : nullptr;
+}
+// ---------------------------------------------------------------- languages
+Player::Words Player::words() const {
+    Words w;
+    w.texts = g.texts;
+    for (auto &c : g.cmds)
+        w.cmds.push_back(c.name);
+    for (auto &c : g.items)
+        w.items.push_back(c.name);
+    for (auto &c : g.folders)
+        w.folders.push_back(c.name);
+    w.tabs[0] = g.tabGlobal;
+    w.tabs[1] = g.tabLocal;
+    w.tabs[2] = g.itemTab;
+    for (auto &c : g.scenes) {
+        w.sceneTexts.push_back(c.texts);
+        w.sceneCmds.push_back({});
+        for (auto &d : c.cmds)
+            w.sceneCmds.back().push_back(d.name);
+    }
+    return w;
+}
+void Player::setWords(const Words &w) {
+    g.texts = w.texts;
+    for (size_t i = 0; i < g.cmds.size(); i++)
+        g.cmds[i].name = w.cmds[i];
+    for (size_t i = 0; i < g.items.size(); i++)
+        g.items[i].name = w.items[i];
+    for (size_t i = 0; i < g.folders.size(); i++)
+        g.folders[i].name = w.folders[i];
+    g.tabGlobal = w.tabs[0];
+    g.tabLocal = w.tabs[1];
+    g.itemTab = w.tabs[2];
+    for (size_t i = 0; i < g.scenes.size(); i++) {
+        g.scenes[i].texts = w.sceneTexts[i];
+        for (size_t j = 0; j < g.scenes[i].cmds.size(); j++)
+            g.scenes[i].cmds[j].name = w.sceneCmds[i][j];
+    }
+}
+static std::string bare(const std::string &s) { // without colors, spaces and line ends
+    std::string o;
+    for (size_t i = 0; i < s.size(); i++) {
+        if (s[i] == '#' && i + 1 < s.size() && s[i + 1] != '#') {
+            i++;
+            if (i + 1 < s.size() && s[i + 1] == '[')
+                i = std::min(s.find(']', i), s.size());
+        } else if (s.compare(i, 2, "\x81\x40") == 0)
+            i++;
+        else if (s.compare(i, 2, "\x81\x69") == 0)
+            o += '(', i++;
+        else if (s.compare(i, 2, "\x81\x6a") == 0)
+            o += ')', i++;
+        else if (lead(s[i])) {
+            o += s.substr(i, 2);
+            i++;
+        } else if (s[i] != ' ' && s[i] != '\n' && s[i] != '\r')
+            o += s[i];
+    }
+    return o;
+}
+// The workbook holds plain text; its place in the window, colors and bold come from the original.
+static std::string dress(const std::string &jp, std::string en) {
+    if (bare(jp) == bare(en))
+        return jp;
+    std::string o;
+    size_t i = 0;
+    for (;; i++) {
+        if (i < jp.size() && (jp[i] == '\n' || jp[i] == '\r'))
+            o += jp[i];
+        else if (jp.compare(i, 2, "\x81\x40") == 0)
+            o += jp.substr(i++, 2);
+        else if (jp.compare(i, 3, "#d[") == 0 && jp.find(']', i) != std::string::npos) {
+            size_t e = jp.find(']', i);
+            o += jp.substr(i, e + 1 - i);
+            i = e;
+        } else
+            break;
+    }
+    std::string rest = jp.substr(std::min(i, jp.size()));
+    size_t l0 = o.rfind('\n') + 1; // every line begins as far in as the first
+    if (o.compare(l0, 2, "\x81\x40") == 0)
+        for (size_t n = en.find('\n'); n != std::string::npos; n = en.find('\n', n + 1))
+            en.insert(n + 1, o.substr(l0));
+    while (!rest.empty() && (rest.back() == '\n' || rest.back() == '\r'))
+        rest.pop_back();
+    if (rest.compare(0, 2, "#b") == 0) {
+        size_t e = rest.find("#b", 2), l = e + 2 == rest.size() ? std::string::npos : en.find('\n');
+        return o + "#b" + en.substr(0, l) + "#b" + (l == std::string::npos ? "" : en.substr(l));
+    }
+    size_t c = rest.find("#c[");
+    if (c == std::string::npos)
+        return o + en;
+    std::string color = rest.substr(c, rest.find(']', c) + 1 - c);
+    if (c == 0 && rest.find("#c", 3) + 2 == rest.size())
+        return o + color + en + "#c";
+    size_t a = en.find('"'), b = a == std::string::npos ? a : en.find('"', a + 1);
+    if (b == std::string::npos)
+        return o + en;
+    return o + en.substr(0, a) + color + en.substr(a, b + 1 - a) + "#c" + en.substr(b + 1);
+}
+void Player::setEnglish(const Translation *t) {
+    Words w = original;
+    english_ = t != nullptr;
+    places.clear();
+    if (t) {
+        for (auto &i : t->text)
+            if (!i.first.compare(0, 4, "map/"))
+                places[atoi(i.first.c_str() + 4)] = i.second;
+        auto put = [&](std::string &s, const char *form, int a, int b) {
+            char k[40];
+            snprintf(k, 40, form, a, b);
+            auto i = t->text.find(k);
+            if (i != t->text.end() && !i->second.empty())
+                s = dress(s, i->second);
+        };
+        for (size_t i = 0; i < w.texts.size(); i++)
+            put(w.texts[i], "common#%03d", (int)i, 0);
+        for (size_t i = 0; i < w.cmds.size(); i++)
+            put(w.cmds[i], "command#%02d", g.cmds[i].id, 0);
+        for (size_t i = 0; i < w.items.size(); i++)
+            put(w.items[i], "item#%03d", (int)i, 0);
+        for (size_t i = 0; i < w.folders.size(); i++)
+            put(w.folders[i], "folder#%d", (int)i, 0);
+        for (int i = 0; i < 3; i++)
+            put(w.tabs[i], "tab#%d", i, 0);
+        std::map<std::string, std::string> names; // one name stands in many scenes, and once in the workbook
+        for (size_t i = 0; i < w.sceneCmds.size(); i++)
+            for (size_t j = 0; j < w.sceneCmds[i].size(); j++) {
+                std::string n = w.sceneCmds[i][j], e = n;
+                put(e, "name/%03d#%02d", (int)i, (int)j);
+                if (e != n)
+                    names[n] = e;
+            }
+        for (size_t i = 0; i < w.sceneTexts.size(); i++) {
+            for (size_t j = 0; j < w.sceneTexts[i].size(); j++) {
+                std::string &s = w.sceneTexts[i][j], was = s;
+                put(s, "scene/%03d#%03d", (int)i, (int)j);
+                int dots = 0; // the list of names stays as it is
+                for (size_t k = 0; s == was && (k = s.find("\x81\x45", k)) != std::string::npos; k += 2)
+                    dots++;
+                if (dots > 4)
+                    s = "\x01" + s;
+            }
+            for (auto &n : w.sceneCmds[i])
+                if (names.count(n))
+                    n = names[n];
+        }
+    }
+    setWords(w);
+    for (int i = 0; i < 2; i++)
+        if (has[i]) {
+            shown[i].s = wrapText(text(shown[i].id), shown[i].cols);
+            if (shown[i].stage)
+                shown[i].pos = 1e9f;
+        }
+    if (block == DIALOG) {
+        askTexts();
+        place();
+    }
+}
+std::string Player::spot(int r) const {
+    if (r >= 0)
+        for (auto &e : g.scenes[scene].events)
+            if (e.flags & 4 && e.mask[r >> 3] >> (7 - (r & 7)) & 1)
+                for (int i = 0; i + 1 < e.s.n; i++) {
+                    const uint8_t *p = e.s.code + 16 * i;
+                    auto f = rd32(p) == 0x0a ? places.find((int)rd32(p + 4)) : places.end();
+                    if (f != places.end())
+                        return f->second;
+                }
+    return "";
+}
+void Player::askTexts() {
+    ask.q.clear();
+    ask.a.clear();
+    if (!(ask.w >> 29 & 1))
+        ask.q = wrapText(text(ask.w >> 12 & 0xfff), 18);
+    int n = ask.w >> 24 & 7;
+    for (int i = 0; i < n && i < 5; i++)
+        ask.a.push_back(text(i == 2 ? (int)(ask.t >> 24 & 0xff) << 4 | (int)(ask.t >> 32 & 15) // split over two words
+                                    : (int)(ask.t >> (12 * i) & 0xfff)));
 }
 std::string Player::text(int id) const {
     const auto &s = g.scenes[scene].texts;
@@ -310,7 +508,9 @@ bool Player::exec() {
         case 0x29: {
             int id = rd16(p + 4), t = op == 0x29;
             Line l;
-            l.s = wrapText(text(id & 0xfff), !t && g.scenes[scene].full ? 28 : 18);
+            l.id = id & 0xfff;
+            l.cols = !t && g.scenes[scene].full ? 28 : 18;
+            l.s = wrapText(text(l.id), l.cols);
             l.target = t;
             l.attr = (int)rd32(p + 8);
             l.wait = id & 0x1000;
@@ -356,11 +556,9 @@ bool Player::exec() {
             uint64_t t = rd32(p + 8) | (uint64_t)rd32(p + 12) << 32;
             ask = Ask();
             ask.var = w & 0xfff;
-            if (!(w >> 29 & 1))
-                ask.q = wrapText(text(w >> 12 & 0xfff), 18);
-            int n = w >> 24 & 7;
-            for (int i = 0; i < n && i < 5; i++)
-                ask.a.push_back(text((int)(t >> (12 * i) & 0xfff)));
+            ask.w = w;
+            ask.t = t;
+            askTexts();
             ask.pos = (int)(t >> 60);
             ask.frame = !(w >> 30 & 1);
             ask.cancel = w >> 31;
@@ -562,7 +760,8 @@ void Player::choose(const Entry &e) {
     pending = -1;
     if (!fire(e.id, -1, -1) && c->error) {
         Line l;
-        l.s = wrapText(text(c->error), 18);
+        l.id = c->error;
+        l.s = wrapText(text(l.id), 18);
         l.target = 1;
         l.wait = true;
         l.skip = true;
@@ -599,7 +798,8 @@ void Player::useRegion(int r) {
     }
     if (k && k->error) {
         Line l;
-        l.s = wrapText(text(k->error), 18);
+        l.id = k->error;
+        l.s = wrapText(text(l.id), 18);
         l.target = 1;
         l.wait = true;
         l.skip = true;
@@ -629,7 +829,7 @@ void Player::updateText(const Input &in) {
                 timer = l.ms / 1000.0;
             }
         } else {
-            l.pos += l.speed;
+            l.pos += l.speed * (english_ ? 2 : 1); // twice the letters for the same words
             if (press && l.skip)
                 l.pos = 1e9f;
             if (l.pos >= n) {
@@ -919,7 +1119,8 @@ void Player::step(const Input &given) {
                 sound(0);
                 if (!fire(c, -1, it) && k && k->error) {
                     Line l;
-                    l.s = wrapText(text(k->error), 18);
+                    l.id = k->error;
+                    l.s = wrapText(text(l.id), 18);
                     l.target = 1;
                     l.wait = l.skip = true;
                     shown[1] = l;
@@ -1240,7 +1441,7 @@ bool Player::unpack(const Bytes &data) {
 }
 // ---------------------------------------------------------------- drawing
 void Player::px(int x, int y, uint32_t c, float a) {
-    if (x < 0 || y < 0 || x >= W || y >= H || a <= 0)
+    if (x < clipL || y < 0 || x >= clipR || y >= H || a <= 0)
         return;
     uint32_t &d = cv[y * W + x];
     int k = (int)(a * 256);
@@ -1358,6 +1559,11 @@ struct Walker {
                 kind = 6;
             return true;
         }
+        if (c == 1) { // a list in columns: all letters as wide as in Japanese
+            i++;
+            kind = 7;
+            return true;
+        }
         if (lead(c) && i + 1 < s.size()) {
             code = c << 8 | (unsigned char)s[i + 1];
             i += 2;
@@ -1379,9 +1585,14 @@ int Player::count(const std::string &s) const {
 int Player::width(const std::string &s) const {
     Walker w{s};
     int n = 0, m = 0;
+    bool bold = false, fixed = false;
     while (w.next()) {
         if (w.kind == 1)
-            n += w.code > 255 ? 16 : 8;
+            n += fixed ? w.code > 255 ? 16 : 8 : letter(w.code) + (bold && english_ && w.code < 256);
+        if (w.kind == 7)
+            fixed = true;
+        if (w.kind == 5)
+            bold = !bold;
         if (w.kind == 2) {
             m = std::max(m, n);
             n = 0;
@@ -1391,6 +1602,35 @@ int Player::width(const std::string &s) const {
 }
 std::string Player::wrapText(const std::string &s, int cols) const {
     std::string o;
+    if (english_) { // whole words, and lines go on below the start of the text
+        const int most = cols * 16;
+        for (size_t i = 0; i <= s.size();) {
+            size_t e = std::min(s.find('\n', i), s.size());
+            std::string line = s.substr(i, e - i), in, now;
+            while (line.compare(0, 2, "\x81\x40") == 0) {
+                in += "\x81\x40";
+                line.erase(0, 2);
+            }
+            now = in;
+            for (size_t j = 0; j < line.size();) {
+                size_t k = line.find(' ', j == 0 ? 0 : j + 1);
+                std::string word = line.substr(j, k == std::string::npos ? k : k - j);
+                j = k == std::string::npos ? line.size() : k;
+                if (now.size() > in.size() && width(now + word) > most) {
+                    o += now + '\n';
+                    now = in;
+                    word.erase(0, word.find_first_not_of(' '));
+                }
+                now += word;
+            }
+            o += now;
+            if (e == s.size())
+                break;
+            o += '\n';
+            i = e + 1;
+        }
+        return o;
+    }
     Walker w{s};
     int x = 0;
     size_t a = 0;
@@ -1412,19 +1652,20 @@ int Player::say(const std::string &s, int x, int y, uint32_t col, float a, int l
     Walker w{s};
     int cx_ = x, n = 0;
     uint32_t c = col;
-    bool bold = false;
+    bool bold = false, fixed = false;
     (void)wrap;
     while (w.next()) {
         if (w.kind == 1) {
             if (n++ >= limit)
                 break;
-            int g_ = w.code > 255 ? 16 : 8;
+            int g_ = fixed ? w.code > 255 ? 16 : 8 : letter(w.code) + (bold && english_ && w.code < 256),
+                left = !fixed && english_ && w.code < 128 ? inkL[w.code] : 0;
             if (w.code != 0x8140 && w.code != ' ') {
                 if (sh)
-                    glyph(w.code, cx_ + 1, y + 1, 0, a * 0.8f);
-                glyph(w.code, cx_, y, c, a);
+                    glyph(w.code, cx_ - left + 1, y + 1, 0, a * 0.8f);
+                glyph(w.code, cx_ - left, y, c, a);
                 if (bold)
-                    glyph(w.code, cx_ + 1, y, c, a);
+                    glyph(w.code, cx_ - left + 1, y, c, a);
             }
             cx_ += g_;
         } else if (w.kind == 2) {
@@ -1436,11 +1677,38 @@ int Player::say(const std::string &s, int x, int y, uint32_t col, float a, int l
             c = col;
         else if (w.kind == 5)
             bold = !bold;
+        else if (w.kind == 7)
+            fixed = true;
     }
     return y;
 }
 void Player::center(const std::string &s, int x, int y, uint32_t col, float a) {
     say(s, x - width(s) / 2, y, col, a);
+}
+void Player::label(const std::string &s, int x, int y, int w, uint32_t col, float a, bool chosen, bool middle) {
+    int full = width(s), left = middle ? x - w / 2 : x;
+    if (!english_ || full <= w) {
+        say(s, middle ? x - full / 2 : x, y, col, a);
+        return;
+    }
+    if (chosen) {
+        int over = full - w + 2, t = frame % (over * 2 + 120);
+        clipL = left;
+        clipR = left + w;
+        say(s, left - std::max(0, std::min(over, (t - 60) / 2)), y, col, a);
+        clipL = 0;
+        clipR = W;
+        return;
+    }
+    std::string c = s;
+    while (!c.empty() && width(c + "...") > w)
+        c.pop_back();
+    while (!c.empty() && c.back() == ' ')
+        c.pop_back();
+    say(c + "...", left, y, col, a);
+}
+int Player::letter(int code) const {
+    return code > 255 ? 16 : !english_ || code > 127 ? 8 : code == ' ' ? 5 : inkW[code] ? inkW[code] + 1 : 8;
 }
 void Player::box(int x, int y, int w, int h) {
     for (int j = 0; j < h; j += 8)
@@ -1572,7 +1840,7 @@ void Player::render() {
             } else if (q.type == 2 && q.list < (int)g.textLists.size()) {
                 auto &t = g.textLists[q.list];
                 if (v >= 0 && v < (int)t.size())
-                    say(text(t[v] & 0xfff), 340 + q.x, 200 + q.y, tc);
+                    label(text(t[v] & 0xfff), 340 + q.x, 200 + q.y, english_ ? 128 - q.x : 999, tc, 1, true, false);
             }
         }
         put("SDT_CW_T");
@@ -1598,11 +1866,11 @@ void Player::render() {
                 bool on = top + i == row && free_, f = L[top + i].kind == 1;
                 sprite(f ? (on ? "V_CTF_BTN_ON" : "V_CTF_BTN_OFF") : (on ? "V_CT_BTN_ON" : "V_CT_BTN_OFF"), 348,
                        y0 + 22 * i, dim);
-                center(L[top + i].name, 406, y0 + 3 + 22 * i,
-                       pending >= 0 && L[top + i].id == pending && L[top + i].kind == 0 ? 0x60e0ff
-                       : on                                                             ? white
-                                                                                        : tc,
-                       dim);
+                label(L[top + i].name, 406, y0 + 3 + 22 * i, 112,
+                      pending >= 0 && L[top + i].id == pending && L[top + i].kind == 0 ? 0x60e0ff
+                      : on                                                             ? white
+                                                                                       : tc,
+                      dim, on);
             }
         if (live && top > 0)
             put(inF ? "SDT_SG_CTF_U" : "SDT_SG_CT_U");
@@ -1615,10 +1883,10 @@ void Player::render() {
             for (int i = 0; i < 5 && itemTop + i < (int)I.size(); i++) {
                 bool on = itemTop + i == itemRow;
                 sprite(on ? "V_I_BTN_ON" : "V_I_BTN_OFF", 348, 49 + 22 * i);
-                center(g.items[I[itemTop + i]].name, 406, 52 + 22 * i, on ? white : tc);
+                label(g.items[I[itemTop + i]].name, 406, 52 + 22 * i, 112, on ? white : tc, 1, on);
             }
             if (I.empty())
-                center("\x82\xc8\x82\xb5", 406, 96, gray);
+                center(english_ ? "Empty" : "\x82\xc8\x82\xb5", 406, 96, gray);
             if (itemTop > 0)
                 put("SDT_SG_IL_U");
             if (itemTop + 5 < (int)I.size())
@@ -1639,9 +1907,13 @@ void Player::render() {
                     st.push_back(w.i);
                 }
             }
-            size_t from = ln >= 3 ? st[ln - 2] : 0;
+            // English may need a fourth line
+            int rows = english_ && std::count(t.begin(), t.end(), '\n') >= 3 ? 4 : 3;
+            size_t from = ln >= rows ? st[ln - rows + 1] : 0;
             int skip = count(t.substr(0, from));
-            say(t.substr(from), 18, 201, tc, l.alpha, n - skip);
+            say(t.substr(from), 18, rows == 4 ? 198 : 201, tc, l.alpha, n - skip, 99, rows == 4 ? 14 : 18);
+            if (free_ && s.direct && !places.empty() && ln == 0) // the maps have Japanese names in the picture
+                say(spot(regionAt(cx, cy)), 18, 219, white);
             if (block == TEXT && active == 1 && l.stage == 1 && l.wait)
                 put(frame / 20 % 2 ? "SDT_MW_BTN_PUSH" : "SDT_MW_BTN");
         }

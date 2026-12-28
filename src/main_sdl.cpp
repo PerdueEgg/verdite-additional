@@ -30,6 +30,8 @@ static std::string paths[2], others[2];
 static bool wantEnglish = true; // [0] Japanese, [1] English
 #else
 static int gameNo = 2;
+static std::string workbook;
+static bool wantEnglish = true;
 #endif
 static bool full = false, smooth = true;
 static std::string readText(const std::string &p) {
@@ -71,6 +73,11 @@ static void loadIni() {
             others[1] = v;
         else if (k == "Language")
             wantEnglish = v != "Japanese";
+#else
+        else if (k == "Workbook")
+            workbook = v;
+        else if (k == "Language")
+            wantEnglish = v != "Japanese";
 #endif
         else if (k == "Game")
             gameNo = std::max(1, std::min(3, atoi(v.c_str())));
@@ -94,11 +101,14 @@ static void saveIni() {
                 gameNo, wantEnglish ? "English" : "Japanese", full, smooth, (int)(snd.music * 100 + .5f),
                 (int)(snd.effects * 100 + .5f), a[0].c_str(), a[1].c_str(), b[0].c_str(), b[1].c_str());
         fclose(f);
-        return;
-#endif
-        fprintf(f, "Disc=%s\r\nGame=%d\r\nFullscreen=%d\r\nSmoothing=%d\r\nMusicVolume=%d\r\nEffectsVolume=%d\r\n",
-                isoPath.c_str(), gameNo, full, smooth, (int)(snd.music * 100 + .5f), (int)(snd.effects * 100 + .5f));
+#else
+        fprintf(f,
+                "Disc=%s\r\nWorkbook=%s\r\nLanguage=%s\r\nGame=%d\r\nFullscreen=%d\r\nSmoothing=%d\r\n"
+                "MusicVolume=%d\r\nEffectsVolume=%d\r\n",
+                isoPath.c_str(), workbook.c_str(), wantEnglish ? "English" : "Japanese", gameNo, full, smooth,
+                (int)(snd.music * 100 + .5f), (int)(snd.effects * 100 + .5f));
         fclose(f);
+#endif
     }
 }
 #ifdef KFA
@@ -416,6 +426,28 @@ int main(int argc, char **argv) {
 #ifndef KFA
     if (gameNo == 2)
         SDL_SetWindowTitle(w, "Echo Night #1");
+    // The English text comes from the translation workbook. It is read again at every change to English.
+    auto findWorkbook = [&] {
+        SDL_PathInfo i;
+        std::vector<std::string> v{workbook};
+        for (const char *d : {"", "../", "../workbooks/", "../../workbooks/"})
+            for (const char *n : {"Echo_Night_Retranslation_v2.ods", "Echo_Night_Retranslation.ods"})
+                v.push_back(base + d + n);
+        for (auto &p : v)
+            if (!p.empty() && SDL_GetPathInfo(p.c_str(), &i) && i.type == SDL_PATHTYPE_FILE)
+                return p;
+        return std::string();
+    };
+    auto language = [&](bool english) {
+        static Translation t;
+        std::string p = gameNo == 2 && english ? findWorkbook() : "", e;
+        if (!p.empty() && !t.load(p, e)) {
+            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, NAME, (e + "\n" + p).c_str(), w);
+            p.clear();
+        }
+        game.setEnglish(p.empty() ? nullptr : &t);
+    };
+    language(wantEnglish);
 #endif
     saveIni();
     SDL_Texture *t = SDL_CreateTexture(r, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING, 480, 272);
@@ -505,6 +537,13 @@ int main(int argc, char **argv) {
                     }
                     if (k == SDLK_F12 && !e.key.repeat) {
                         wantReport = true;
+                        break;
+                    }
+#endif
+#ifndef KFA
+                    if (k == SDLK_F2 && !e.key.repeat) {
+                        wantEnglish = !game.translated();
+                        language(wantEnglish);
                         break;
                     }
 #endif

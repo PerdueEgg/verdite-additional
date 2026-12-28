@@ -1,6 +1,7 @@
 #include "data.h"
 #include <cstring>
 #include <algorithm>
+#define STBI_SUPPORT_ZLIB
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_ONLY_JPEG
 #include "stb_image.h"
@@ -264,6 +265,10 @@ bool bnd_get(const Bytes &d, const char *name, Bytes &out) {
         }
     }
     return false;
+}
+bool inflate_raw(const uint8_t *d, size_t n, size_t full, std::string &out) {
+    out.resize(full);
+    return stbi_zlib_decode_noheader_buffer(&out[0], (int)full, (const char *)d, (int)n) == (int)full;
 }
 bool jpg_decode(const uint8_t *d, size_t n, Image &o) {
     int c;

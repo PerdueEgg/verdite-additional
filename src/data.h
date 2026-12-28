@@ -49,6 +49,7 @@ struct Image {
 bool gim_decode(const uint8_t *d, size_t n, Image &out, Bytes *indices = nullptr);
 bool jpg_decode(const uint8_t *d, size_t n, Image &out);
 bool bnd_get(const Bytes &d, const char *name, Bytes &out); // by name
+bool inflate_raw(const uint8_t *d, size_t n, size_t full, std::string &out);
 
 struct Command {
     std::string name;
