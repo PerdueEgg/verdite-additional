@@ -30,6 +30,13 @@ Picture
   F1 has the settings. For the look of the PSP, set Resolution to Original.
   Keep the folder "fonts" next to the program. Without it the original lettering is used.
 
+Custom pictures
+  1. F1, Export Pictures: saves the game's pictures in pictures\original.
+  2. Enlarge or edit them (.png or .jpg, any size, same shape).
+     Keep the 16-digit code in the file name.
+  3. Put them in pictures\custom and turn on Custom Pictures.
+     Off and on again loads changed files.
+
 Bug reports
   Press F12 where something looks wrong, zip the new folder in "reports" and attach it to an issue:
     https://github.com/PerdueEgg/verdite-additional/issues

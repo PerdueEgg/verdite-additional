@@ -4,6 +4,7 @@
 #define STBI_SUPPORT_ZLIB
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_ONLY_JPEG
+#define STBI_ONLY_PNG
 #include "stb_image.h"
 
 static bool seek64(FILE *f, uint64_t o) {
@@ -272,7 +273,8 @@ bool inflate_raw(const uint8_t *d, size_t n, size_t full, std::string &out) {
 }
 bool jpg_decode(const uint8_t *d, size_t n, Image &o) {
     int c;
-    o.id = 0;
+    o.id = o.number = 0;
+    o.picture = true;
     uint8_t *p = stbi_load_from_memory(d, (int)n, &o.w, &o.h, &c, 4);
     if (!p) {
         o.w = 0;
@@ -311,7 +313,8 @@ static void gim_walk(const uint8_t *d, size_t n, size_t p, size_t e, GimPart &im
     }
 }
 bool gim_decode(const uint8_t *d, size_t n, Image &o, Bytes *ind) {
-    o.id = 0;
+    o.id = o.number = 0;
+    o.picture = true;
     if (n < 32 || memcmp(d, "MIG.00", 6))
         return false;
     GimPart im, pal;
@@ -608,4 +611,21 @@ bool Game::load(const Keys &k, const Bytes &file, std::string &err) {
     }
     err.clear();
     return true;
+}
+uint64_t picture_number(const Image &m) {
+    if (!m.number) {
+        uint64_t h = 1469598103934665603ull;
+        auto add = [&](uint32_t v) {
+            for (int i = 0; i < 32; i += 8) {
+                h ^= v >> i & 255;
+                h *= 1099511628211ull;
+            }
+        };
+        add(m.w);
+        add(m.h);
+        for (uint32_t c : m.px)
+            add(c);
+        m.number = h ? h : 1;
+    }
+    return m.number;
 }

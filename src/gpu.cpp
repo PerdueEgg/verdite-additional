@@ -16,23 +16,51 @@ SDL_Texture *Gpu::texture(const Image &m, int u, int v, int w, int h, bool lette
     Kept &e = kept[{m.id, u, v, w, h}];
     e.used = frame;
     if (!e.t) {
-        std::vector<uint32_t> p(w * h);
-        for (int y = 0; y < h; y++)
-            for (int x = 0; x < w; x++) {
-                uint32_t c = m.at(u + x, v + y), a = c >> 24;
+        ImagePtr big = custom ? custom->get(m) : nullptr;
+        const Image &s = big ? *big : m;
+        int U = u, V = v, tw = w, th = h;
+        if (big) { // the same part of the larger picture
+            double fx = (double)s.w / m.w, fy = (double)s.h / m.h;
+            U = (int)(u * fx + .5);
+            V = (int)(v * fy + .5);
+            tw = std::max(1, std::min(s.w, (int)((u + w) * fx + .5)) - U);
+            th = std::max(1, std::min(s.h, (int)((v + h) * fy + .5)) - V);
+            U = std::min(U, s.w - tw);
+            V = std::min(V, s.h - th);
+        }
+        std::vector<uint32_t> p((size_t)tw * th);
+        for (int y = 0; y < th; y++)
+            for (int x = 0; x < tw; x++) {
+                uint32_t c = s.at(U + x, V + y), a = c >> 24;
                 if (a < 255)
                     c = ((c & 255) * a + 127) / 255 | ((c >> 8 & 255) * a + 127) / 255 << 8 |
                         ((c >> 16 & 255) * a + 127) / 255 << 16 | a << 24;
-                p[y * w + x] = c;
+                p[(size_t)y * tw + x] = c;
             }
-        e.t = SDL_CreateTexture(r, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STATIC, w, h);
+        // much larger than on the screen: halve it, or fine details flicker
+        while (big && tw % 2 == 0 && th % 2 == 0 && tw >= 2 * w * k && th >= 2 * h * k) {
+            for (int y = 0; y < th / 2; y++)
+                for (int x = 0; x < tw / 2; x++) {
+                    const uint32_t *q = &p[(size_t)y * 2 * tw + x * 2];
+                    uint32_t c = 0;
+                    for (int i = 0; i < 32; i += 8)
+                        c |= ((q[0] >> i & 255) + (q[1] >> i & 255) + (q[tw] >> i & 255) + (q[tw + 1] >> i & 255) + 2) /
+                                 4
+                             << i;
+                    p[(size_t)y * (tw / 2) + x] = c;
+                }
+            tw /= 2;
+            th /= 2;
+        }
+        e.t = SDL_CreateTexture(r, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STATIC, tw, th);
         if (!e.t)
             return nullptr;
-        SDL_UpdateTexture(e.t, nullptr, p.data(), w * 4);
+        e.custom = big != nullptr;
+        SDL_UpdateTexture(e.t, nullptr, p.data(), tw * 4);
         SDL_SetTextureScaleMode(e.t, SDL_SCALEMODE_LINEAR);
         e.smooth = true;
     }
-    bool want = smooth || letters;
+    bool want = smooth || letters || e.custom;
     if (e.smooth != want) {
         SDL_SetTextureScaleMode(e.t, want ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST);
         e.smooth = want;
@@ -142,9 +170,7 @@ void Gpu::draw(const Shot &s, const SDL_FRect &to) {
     int w, h;
     SDL_GetCurrentRenderOutputSize(r, &w, &h);
     if (w != lw || h != lh) {
-        for (auto t : layers)
-            SDL_DestroyTexture(t);
-        layers.clear();
+        forget(); // enlarged pictures were made for the old size
         lw = w;
         lh = h;
     }

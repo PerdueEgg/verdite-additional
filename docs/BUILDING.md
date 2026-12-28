@@ -17,6 +17,7 @@ The result is `build/VerditeAdditional.exe` with `SDL3.dll` next to it. `./packa
 | `src/player.cpp` | base of the engine, and the original Adventure Player format |
 | `src/draw.cpp` | a picture as a list of parts, put together at 480 x 272 in software |
 | `src/gpu.cpp` | the same list drawn on the graphics card at any size |
+| `src/pictures.cpp` | saves the pictures, loads replacements in the background |
 | `src/font.cpp` | the sharp lettering; `src/sjis.inc` is the table from Shift JIS to Unicode |
 | `src/data.cpp` | disc image, decryption, pictures, archives |
 | `src/sound.cpp` | music and sound effects |

@@ -881,7 +881,7 @@ bool Player::saveScreen(Input &in) {
     bool hit = in.ok;
     if (in.mouse)
         for (int i = 0; i < n; i++)
-            if (in.mx >= 40 && in.mx < 440 && in.my >= 52 + i * 24 && in.my < 76 + i * 24) {
+            if (in.mx >= 40 && in.mx < 440 && in.my >= 52 + i * rowHeight() && in.my < 52 + (i + 1) * rowHeight()) {
                 if (saveSel != i && !in.click)
                     saveSel = i;
                 if (in.click) {
@@ -1872,14 +1872,33 @@ ImagePtr Player::picture(int s) {
     if (c.jpg && jpg_decode(c.jpg, c.jpgSize, m)) {
         if (m.w == w && m.h == h)
             o = m;
-        else
+        else {
             scale(m, o, w, h);
+            o.picture = true;
+            o.number = picture_number(m);
+        }
     } else {
         o.w = w;
         o.h = h;
         o.px.assign(w * h, 0xff000000);
     }
     return pics[s] = std::make_shared<Image>(std::move(o));
+}
+ImagePtr Player::pictureAt(int i, std::string &name) {
+    if (i < 6) {
+        static const char *const N[] = {"skin_1", "skin_2", "skin_3", "buttons", "cursor", "status"};
+        const Image *m = i < 4 ? &tex[i] : i == 4 ? &icon : &g.sub;
+        name = N[i];
+        return m->ok() ? borrowed(*m) : nullptr;
+    }
+    i -= 6;
+    char b[20];
+    snprintf(b, 20, "%03d", i);
+    name = b;
+    auto m = std::make_shared<Image>();
+    if (i >= (int)g.scenes.size() || !g.scenes[i].jpg || !jpg_decode(g.scenes[i].jpg, g.scenes[i].jpgSize, *m))
+        return nullptr;
+    return m;
 }
 void Player::drawSaves() {
     const uint32_t white = 0xffffff, gray = 0xa0a0a0;
@@ -1889,9 +1908,9 @@ void Player::drawSaves() {
         fill(40, 24, 400, 224, 0x201808, .75f);
         center(saveUi == 1 ? "Save" : saveUi == 4 ? "Settings" : "Load", 240, 28, white);
         for (int i = 0; saveUi == 4 && i < (int)options.size(); i++) {
-            int y = 53 + i * 24;
+            int y = 53 + i * rowHeight();
             if (i == saveSel)
-                fill(36, y - 3, 408, 22, 0xc0a060, .5f);
+                fill(36, y - 3 + (24 - rowHeight()) / 2, 408, rowHeight() - 2, 0xc0a060, .5f);
             say(options[i].name, 60, y, white);
             say("<", 296, y, gray);
             center(options[i].value(), 358, y, white);

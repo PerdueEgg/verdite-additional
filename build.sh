@@ -18,7 +18,7 @@ done
 program() { # name, further options
     $CXX $FLAGS -s $2 -I"$SDL/include" -o "build/$1.exe" \
         src/main_sdl.cpp src/kf.cpp src/movie.cpp src/player.cpp src/data.cpp src/sound.cpp src/translation.cpp \
-        src/draw.cpp src/font.cpp src/gpu.cpp src/app.rc \
+        src/draw.cpp src/font.cpp src/gpu.cpp src/pictures.cpp src/app.rc \
         "${objects[@]}" "$SDL/lib/libSDL3.dll.a" -Wl,--subsystem,windows
     echo "Built build/$1.exe"
 }

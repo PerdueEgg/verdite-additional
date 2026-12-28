@@ -9,6 +9,7 @@
 #include <atomic>
 #include <utility>
 #include <cstring>
+#include <set>
 #include <ctime>
 static const char *const VERSION = "0.4.0";
 static Disc disc;
@@ -36,6 +37,8 @@ static bool wantEnglish = true;
 #endif
 static bool full = false, smooth = true, native = true, modern = true; // modern: the sharp font
 static TypeFace face;
+static bool customPics = true;
+static Pictures pictures;
 static std::string readText(const std::string &p) {
     std::string s;
     if (FILE *f = open_utf8(p)) {
@@ -89,6 +92,8 @@ static void loadIni() {
             smooth = atoi(v.c_str()) != 0;
         else if (k == "Resolution")
             native = v != "Original";
+        else if (k == "CustomPictures")
+            customPics = atoi(v.c_str()) != 0;
         else if (k == "Font")
             modern = v != "Original";
         else if (k == "MusicVolume")
@@ -103,18 +108,19 @@ static void saveIni() {
         const std::string *a = gameNo == 2 ? others : paths, *b = gameNo == 2 ? paths : others;
         fprintf(f,
                 "Game=%d\r\nLanguage=%s\r\nFullscreen=%d\r\nSmoothing=%d\r\nMusicVolume=%d\r\nEffectsVolume=%"
-                "d\r\nDiscI=%s\r\nDiscIEnglish=%s\r\nDiscII=%s\r\nDiscIIEnglish=%s\r\nResolution=%s\r\nFont=%s\r\n",
+                "d\r\nDiscI=%s\r\nDiscIEnglish=%s\r\nDiscII=%s\r\nDiscIIEnglish=%s\r\nResolution=%s\r\nFont=%"
+                "s\r\nCustomPictures=%d\r\n",
                 gameNo, wantEnglish ? "English" : "Japanese", full, smooth, (int)(snd.music * 100 + .5f),
                 (int)(snd.effects * 100 + .5f), a[0].c_str(), a[1].c_str(), b[0].c_str(), b[1].c_str(),
-                native ? "Native" : "Original", modern ? "Modern" : "Original");
+                native ? "Native" : "Original", modern ? "Modern" : "Original", customPics);
         fclose(f);
 #else
         fprintf(f,
                 "Disc=%s\r\nWorkbook=%s\r\nLanguage=%s\r\nGame=%d\r\nFullscreen=%d\r\nSmoothing=%d\r\n"
-                "MusicVolume=%d\r\nEffectsVolume=%d\r\nResolution=%s\r\nFont=%s\r\n",
+                "MusicVolume=%d\r\nEffectsVolume=%d\r\nResolution=%s\r\nFont=%s\r\nCustomPictures=%d\r\n",
                 isoPath.c_str(), workbook.c_str(), wantEnglish ? "English" : "Japanese", gameNo, full, smooth,
                 (int)(snd.music * 100 + .5f), (int)(snd.effects * 100 + .5f), native ? "Native" : "Original",
-                modern ? "Modern" : "Original");
+                modern ? "Modern" : "Original", customPics);
         fclose(f);
 #endif
     }
@@ -393,7 +399,9 @@ int main(int argc, char **argv) {
                                           : "Verdite Additional - King's Field Additional I");
         return game.start(disc, snd, keys, "/PSP_GAME/USRDIR/GameData/01_UmdTitle/main.dat", err);
     };
+    int saving = -1, went = -1; // the picture being saved (-1 = none), and how the last time went
     auto swapGame = [&] {
+        saving = went = -1;
         swapPaths();
         std::string p = !paths[wantEnglish].empty() ? paths[wantEnglish] : paths[!wantEnglish];
         return tryDisc(p) && begin();
@@ -476,8 +484,23 @@ int main(int argc, char **argv) {
     double due = 0;
     const double T = 1e9 / 60;
 
+    pictures.scan(base + "pictures/custom");
+    auto custom = [&] { return native && card && customPics && pictures.count(); };
+#ifndef KFA
+    int saving = -1, went = -1;
+#endif
+    std::set<uint64_t> saved;
+    auto folder = [&] {
+#ifdef KFA
+        return base + "pictures/original/Additional " + (gameNo == 2 ? "II" : "I");
+#else
+        return base + "pictures/original/Echo Night";
+#endif
+    };
     auto sharp = [&] { return native && card && modern && face.ok(); };
     auto volume = [](float &v, int d) { v = SDL_clamp(SDL_roundf(v * 10) + d, 0.f, 10.f) / 10; };
+    Gpu gpu;
+    gpu.r = r;
     auto percent = [](float v) { return std::to_string((int)(v * 100 + .5f)); };
     game.options = {
         {"Music Volume", [&] { return percent(snd.music); }, [&](int d) { volume(snd.music, d); }},
@@ -508,10 +531,37 @@ int main(int argc, char **argv) {
          [&](int) {
              smooth = !smooth;
              SDL_SetTextureScaleMode(t, smooth ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST);
+         }},
+        // every change looks into the folder again
+        {"Custom Pictures",
+         [&] {
+             return std::string(custom() ? "On" : pictures.count() || !customPics ? "Off" : "None");
+         },
+         [&](int) {
+             customPics = !custom();
+             if (customPics)
+                 pictures.scan(base + "pictures/custom");
+             if (pictures.count())
+                 native = native || customPics;
+             gpu.forget();
+         }},
+        {"Export Pictures",
+         [&] {
+             return saving >= 0 ? std::to_string(saving * 100 / game.pictureCount()) + "%"
+                                : std::string(went < 0 ? "Start"
+                                              : went   ? "Done"
+                                                       : "Failed");
+         },
+         [&](int) {
+             if (saving >= 0)
+                 return;
+             saving = 0;
+             went = 1;
+             saved.clear();
+             SDL_CreateDirectory((base + "pictures/custom").c_str());
+             SDL_CreateDirectory(folder().c_str());
          }}};
     SDL_SetEventEnabled(SDL_EVENT_TEXT_INPUT, false);
-    Gpu gpu;
-    gpu.r = r;
     auto show = [&] {
         int ow, oh;
         SDL_GetCurrentRenderOutputSize(r, &ow, &oh);
@@ -521,6 +571,7 @@ int main(int argc, char **argv) {
         SDL_RenderClear(r);
         if (native && card) {
             gpu.smooth = smooth;
+            gpu.custom = custom() ? &pictures : nullptr;
             gpu.draw(*game.out, d);
         } else
             SDL_RenderTexture(r, t, nullptr, &d);
@@ -764,6 +815,27 @@ int main(int argc, char **argv) {
             SDL_GetCurrentRenderOutputSize(r, &ow, &oh);
             game.zoom = native && card ? SDL_max(1.f, SDL_min(ow / 480.f, oh / 272.f)) : 1.f;
             game.face = sharp() ? &face : nullptr;
+            for (Uint64 from = SDL_GetTicksNS(); saving >= 0 && SDL_GetTicksNS() - from < 10000000;) {
+                std::string name;
+                ImagePtr m = game.pictureAt(saving, name);
+                if (m && saved.insert(picture_number(*m)).second && !Pictures::save(*m, folder(), name))
+                    went = 0;
+                if (++saving >= game.pictureCount())
+                    saving = -1;
+            }
+#ifdef KFA
+            if (custom()) { // the pictures of this area are read before they are needed
+                static int area = -1, next = 0;
+                int now = game.blockNo() + gameNo * 1000;
+                if (now != area)
+                    next = 0;
+                area = now;
+                std::string name;
+                if (next < 100)
+                    if (ImagePtr m = game.pictureAt(6 + game.blockNo() * 100 + next++, name))
+                        pictures.ahead(*m);
+            }
+#endif
             game.draw();
 #ifdef KFA
             if (wantReport) {

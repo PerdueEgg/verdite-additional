@@ -63,6 +63,21 @@ The game is drawn at the resolution of your window, with sharp lettering. The se
 | Resolution | Native draws at the size of the window. Original draws at the PSP's 480 x 272 and enlarges the result. |
 | Font | Modern or Original. The modern font needs Native resolution and the folder `fonts`. |
 | Smooth Scaling | Off shows hard pixels. |
+| Custom Pictures | Shows your own versions of the pictures, see below. |
+| Export Pictures | Saves all pictures of the game as `.png` files. |
+
+### Custom pictures
+
+You can replace the game's pictures with larger or edited ones.
+
+1. Press F1 and start **Export Pictures**. The pictures go to `pictures/original`.
+2. Enlarge or edit them. Any size works, but keep the shape. `.png` and `.jpg` are read.
+3. Put the new files in `pictures/custom`. Folders inside it are fine.
+4. Turn on **Custom Pictures**. Turning it off and on again loads changed files.
+
+Keep the 16-digit code in each file name. The game finds the picture by it. The rest of the name can change.
+
+Pictures from the discs belong to FromSoftware. Please do not share them.
 
 ### Clear data
 

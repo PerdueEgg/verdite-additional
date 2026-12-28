@@ -74,6 +74,10 @@ struct Player {
         sure = -1;
         fromMenu = true;
     }
+    int rowHeight() const { return saveUi == 4 ? std::min(24, 192 / std::max(1, (int)options.size())) : 24; }
+    // the pictures of the game, one after another; the first ones belong to frames and buttons
+    virtual int pictureCount() const { return 6 + (int)g.scenes.size(); }
+    virtual ImagePtr pictureAt(int i, std::string &name);
     int uiMode() const { return saveUi; }
     virtual std::string state() const {
         char b[300];

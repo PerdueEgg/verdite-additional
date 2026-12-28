@@ -2751,7 +2751,7 @@ void KField::screen(Input &in) {
     bool hit = in.ok;
     if (in.mouse)
         for (int i = 0; i < n; i++)
-            if (in.mx >= 52 && in.mx < 428 && in.my >= 50 + i * 24 && in.my < 74 + i * 24) {
+            if (in.mx >= 52 && in.mx < 428 && in.my >= 50 + i * rowHeight() && in.my < 50 + (i + 1) * rowHeight()) {
                 if (saveSel != i)
                     saveSel = i;
                 if (in.click)
@@ -2830,6 +2830,23 @@ std::string KField::report() const {
             s += " " + std::to_string(i) + "=" + std::to_string(vars[i]);
     return s + "\n";
 }
+int KField::pictureCount() const {
+    return 6 + (int)blocks.size() * 100;
+}
+ImagePtr KField::pictureAt(int i, std::string &name) {
+    if (i < 6)
+        return Player::pictureAt(i, name);
+    i -= 6;
+    int b = i / 100, k = i % 100;
+    const uint8_t *h = b < (int)blocks.size() ? at(blocks[b].at, 0x50, b) : nullptr;
+    if (!h || k >= rd16(h + 10) + rd16(h + 12))
+        return nullptr;
+    char t[20];
+    snprintf(t, 20, "%03d_%02d", b, k);
+    name = t;
+    auto m = pic(b, k);
+    return m && m->ok() ? m : nullptr;
+}
 void KField::drawSaves() {
     if (!saveUi)
         return;
@@ -2840,7 +2857,7 @@ void KField::drawSaves() {
     words(t, 240 - wide(t) / 2, 28, 1, 0xffffffff, 0xff000000);
     int n = saveUi == 4 ? (int)options.size() : saveUi == 5 ? (int)games.size() : 8;
     for (int i = 0; i < n; i++) {
-        float y = 52 + i * 24;
+        float y = 52 + i * rowHeight();
         if (i == saveSel)
             quad(nullptr, 0, 0, 1, 1, Mat(), 52, y - 2, 376, 20, 0x7060a8d0, 1);
         if (saveUi == 4) {

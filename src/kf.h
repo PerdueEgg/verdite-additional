@@ -224,6 +224,12 @@ struct KField : Player {
     void drawSaves() override;
     void screen(Input &in);
     int savesFound();
+
+  public:
+    int pictureCount() const override;
+    ImagePtr pictureAt(int i, std::string &name) override;
+
+  private:
     void frame2(float x, float y, float w, float h, float a);
     uint32_t skinColor(int o, float a = 1) const;
     Input held;
