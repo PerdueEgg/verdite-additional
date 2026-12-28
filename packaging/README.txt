@@ -1,0 +1,34 @@
+Verdite Additional 0.3.0
+========================
+
+A PC port of King's Field Additional and King's Field Additional II (PSP).
+No game files are included. You need your own .iso files.
+
+Start
+  Put your .iso files in this folder or the folder above it.
+  Run VerditeAdditional.exe. If it finds no disc, it asks for the file.
+
+English
+  Needs an .iso with the translation by suddenlythis applied, next to the Japanese one:
+    https://github.com/suddenlythis/kings-field-additional-i-psp-english
+    https://github.com/suddenlythis/kings-field-additional-ii-psp-english
+
+Controls            Keyboard             Controller (Xbox)  PSP
+  Move / Choose     Arrow keys or WASD   D-pad              D-pad
+  Confirm           Enter, Space or Z    A                  Circle
+  Cancel / Guard    Esc, X or Backspace  B                  Cross
+  Attack            C or Ctrl            X                  Square
+  Magic             V                    Y                  Triangle
+  Status            E                    RB                 R
+  Quick Item        Q                    LB                 L
+  Map               M                    Start              Start
+
+  F1 Settings    F2 Language    F5 Save (Back)    F9 Load    F11 Full Screen    F12 Bug Report
+  Mouse: left-click confirms, right-click cancels.
+
+Bug reports
+  Press F12 where something looks wrong, zip the new folder in "reports" and attach it to an issue:
+    https://github.com/PerdueEgg/verdite-additional/issues
+
+Source, full description and known issues
+  https://github.com/PerdueEgg/verdite-additional

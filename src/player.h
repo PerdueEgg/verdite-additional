@@ -1,0 +1,193 @@
+// The game itself: runs scenes and their scripts and draws the 480 x 272 picture.
+#pragma once
+#include "data.h"
+#include "sound.h"
+#include <functional>
+#include <set>
+struct Input {
+    float mx = -1, my = -1;
+    bool mouse = false, click = false, back = false, up = false, down = false, left = false, right = false, ok = false,
+         items = false, tabL = false, tabR = false, menu = false, attack = false, magic = false, map = false;
+    int wheel = 0;
+    float sx = 0, sy = 0;
+};
+struct Player {
+    static const int W = 480, H = 272;
+    Game g;
+    Disc *disc = nullptr;
+    Sound *snd = nullptr;
+    std::string saveDir = "saves";
+    std::vector<uint32_t> out; // the finished picture
+    virtual ~Player() {}
+    virtual bool start(Disc &d, Sound &s, const Keys &k, const std::string &game, std::string &err);
+    virtual void step(const Input &in); // one sixtieth of a second
+    virtual void draw();
+    bool save(int slot), load(int slot);
+    std::string slotName(int slot);
+    std::string saveFile(int slot) const;
+    virtual Bytes pack() const;
+    virtual bool unpack(const Bytes &);
+    virtual void reset();
+    void jump(int s) {
+        go(s, 0, 0, 0, true);
+        block = NONE;
+    }
+    virtual bool pointer() const {
+        return idle() && !itemList && (pending >= 0 || g.scenes[scene].direct || g.scenes[scene].full) &&
+               regionAt(cx, cy) >= 0;
+    }
+    // for tests
+    virtual std::vector<Input> choices();
+    struct Plan {
+        int cmd, item, region;
+    };
+    std::vector<Plan> plans() const;
+    void act(const Plan &);
+    virtual bool idle() const;
+    int sceneId() const { return scene; }
+    std::vector<int> vars;
+    long unknown = 0, errors = 0;
+    std::string lastError;
+    std::set<int> seen;
+    void openSaves(bool toSave) {
+        saveUi = toSave ? 1 : 2;
+        saveSel = 0;
+        sure = -1;
+        fromMenu = true;
+    }
+    int uiMode() const { return saveUi; }
+    virtual std::string state() const {
+        char b[300];
+        snprintf(b, 300,
+                 "scene %d block %d run %d%c pc %d queue %zu stack %zu ui %d fx %d pending %d item %d list %d folder "
+                 "%d tab %d timer %.2f full %d direct %d",
+                 scene, block, run.ev, run.global ? 71 : 108, run.pc, queue.size(), stack.size(), saveUi, fx, pending,
+                 pendItem, (int)itemList, folder, tab, timer, g.scenes[scene].full, g.scenes[scene].direct);
+        return b;
+    }
+
+  protected:
+    struct Run {
+        int ev = -1;
+        bool global = false;
+        int pc = 0;
+    }; // an event being carried out
+    struct Level {
+        int scene;
+        Run run;
+        std::vector<Run> queue;
+        std::vector<int> local;
+    };
+    int scene = -1;
+    Run run;
+    std::vector<Run> queue;
+    std::vector<Level> stack;
+    std::vector<int> local;
+    std::set<int> gone;
+    int tmp[256] = {};
+    const Event *event(const Run &r) const;
+    int get(int v) const;
+    void set(int v, int x);
+    int val(const uint8_t *p) const;
+    void place();
+    virtual void music(int id, int v, int outMs, int inMs);
+    bool exec();
+    void enter(int s, bool events);
+    bool fire(int cmd, int region, int item);
+    void go(int s, int fx, int ms, uint32_t col, bool fresh);
+    std::string text(int id) const;
+    enum { NONE, WAITING, TEXT, DIALOG, MOVE, FADE };
+    int block = NONE;
+    double timer = 0;
+    struct Line {
+        std::string s;
+        int target = 0, attr = 0;
+        bool wait = false, skip = false;
+        float speed = 0.25f, pos = 0;
+        int ms = 0;
+        int stage = 0;
+        float alpha = 1;
+    };
+    Line shown[2];
+    bool has[2] = {false, false};
+    int active = 0;
+    struct Ask {
+        int var, n, sel, pos;
+        std::string q;
+        std::vector<std::string> a;
+        bool cancel, back, frame;
+        Rect box;
+        int rowY;
+    } ask;
+    std::vector<uint32_t> before;
+    int fx = 0;
+    double fxT = 0, fxMs = 0;
+    uint32_t fxCol = 0;
+    float veil = 0;
+    uint32_t veilCol = 0;
+    float veilTo = 0, veilStep = 0;
+    bool veilPic = false;
+    int flashes = 0;
+    int shake = 0, shakeW = 0, shakeT = 0, shakeMs = 0;
+    int tab = 0, row = 0, top = 0, folder = -1, pending = -1, pendItem = -1;
+    bool itemList = false;
+    int itemRow = 0, itemTop = 0;
+    float cx = 168, cy = 98;
+    int focus = 0;
+    long frame = 0;
+    int idleScene = -1;
+    int saveUi = 0, saveSel = 0, sure = -1;
+    bool fromMenu = false;
+    std::string note;
+    int noteT = 0;
+    struct Entry {
+        int kind;
+        int id;
+        std::string name;
+    };
+    std::vector<Entry> list() const;
+    std::vector<int> bag() const;
+    void choose(const Entry &e);
+    virtual const Command *command(int id) const;
+    int regionAt(float x, float y) const;
+    bool valid(int r) const;
+    void useRegion(int r);
+    virtual void sound(int which);
+    Image tex[4], icon;
+    Bytes fontIx[2];
+    Image fontTex[2];
+    Bytes ccm;
+    std::vector<uint32_t> plt;
+    struct Spr {
+        int x, y, w, h, t;
+    };
+    std::map<std::string, Spr> spr;
+    struct Pos {
+        int x, y;
+        std::string s;
+        int nx, ny;
+    };
+    std::map<std::string, Pos> pos;
+    std::map<int, Image> pics;
+    const Image &picture(int s);
+    std::vector<uint32_t> cv;
+    void blit(const Image &, int sx, int sy, int w, int h, int dx, int dy, float a = 1);
+    void put(const char *name, float a = 1);
+    void sprite(const char *n, int x, int y, float a = 1);
+    void fill(int x, int y, int w, int h, uint32_t c, float a);
+    void px(int x, int y, uint32_t c, float a);
+    int width(const std::string &s) const;
+    int say(const std::string &s, int x, int y, uint32_t col, float a = 1, int limit = 1 << 30, int wrap = 99,
+            int lineH = 18, bool shadow = true);
+    void center(const std::string &s, int x, int y, uint32_t col, float a = 1);
+    void glyph(int code, int x, int y, uint32_t col, float a);
+    void box(int x, int y, int w, int h);
+    bool loadSkin(Disc &d, int font, std::string &err);
+    bool saveScreen(Input &in);
+    virtual void drawSaves();
+    int glyphW(int code) const { return code > 255 ? 16 : 8; }
+    std::string wrapText(const std::string &, int cols) const;
+    int count(const std::string &) const;
+    void render();
+    void updateText(const Input &);
+};

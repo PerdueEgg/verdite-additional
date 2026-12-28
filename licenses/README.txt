@@ -1,0 +1,13 @@
+Third-party parts of Verdite Additional
+
+SDL 3 (window, sound, controllers): zlib license, see SDL3.txt
+
+ATRAC3/ATRAC3+ decoder (music, sound of the movies): from FFmpeg, in the standalone form made by PPSSPP.
+  GNU LGPL 2.1 or later, see LGPL-2.1.txt.
+  Its source, and everything needed to build the program with a changed version of it, is at
+  https://github.com/PerdueEgg/verdite-additional (third_party/at3 and build.sh)
+
+OpenH264 decoder (pictures of the movies): Copyright (c) 2013, Cisco Systems. BSD 2-Clause, see OpenH264.txt.
+  Built from source, reduced to the decoder.
+
+stb_image (pictures): public domain, by Sean Barrett
