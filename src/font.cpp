@@ -7,7 +7,8 @@
 static const uint16_t SJIS[] = {
 #include "sjis.inc"
 };
-// how the font sits in the games' 16 x 16 places, and how much its thin lines are strengthened (parts of the height)
+// how the font sits in the games' 16 x 16 places, and how much the strokes of Japanese text are strengthened
+// (parts of the height). Western text stays as the font has it: strengthening spoils its curves.
 static const float BASE = .86f, THICK = .026f, FLAT = .014f, BOLD = .05f;
 static int unicode(int c) {
     if (c < 0x80)
@@ -50,6 +51,18 @@ int TypeFace::File::glyph(int code) {
     }
     return known[code] = u ? stbtt_FindGlyphIndex(info, u) : 0;
 }
+bool TypeFace::japanese(const std::string &s) {
+    for (size_t i = 0; i < s.size(); i++) {
+        unsigned char c = s[i];
+        if ((c >= 0x81 && c <= 0x9f) || c >= 0xe0) {
+            if ((c << 8 | (unsigned char)(i + 1 < s.size() ? s[i + 1] : 0)) >= 0x829f)
+                return true;
+            i++;
+        } else if (c >= 0xa0)
+            return true;
+    }
+    return false;
+}
 bool TypeFace::western(const std::string &s) {
     bool any = false;
     for (size_t i = 0; i < s.size(); i++) {
@@ -83,26 +96,25 @@ static void widen(std::vector<uint8_t> &p, int W, int H, int n, bool down) {
     p.swap(o);
 }
 static const float EDGE = .05f; // space beside a quotation mark; the font has much more
+static const float AIR = .024f; // added between letters, which stand closer when narrowed
 static int parts(int S) {       // letters are drawn so many times larger first
     return S <= 80 ? 8 : S <= 160 ? 4 : 2;
 }
 // Looks for the upright strokes of a letter at the middle of the small letters' height. In parts: left edges of the
 // first and the last one (-1 = none), width of the first, and the edges of the whole letter.
-void TypeFace::upright(int g, float sx, float sy, int wide, int S, int &first, int &last, int &stroke, int &left,
-                       int &right) {
+void TypeFace::upright(int g, float sx, float sy, int S, int &first, int &last, int &stroke, int &left, int &right) {
     const int K = parts(S);
     int bx, by, ex, ey, a, b, c, d;
     first = last = -1;
     stroke = 0;
     stbtt_GetGlyphBitmapBox(latin.info, g, sx * K, sy * K, &bx, &by, &ex, &ey);
     left = bx;
-    right = ex + wide;
+    right = ex;
     if (ex <= bx || ey <= by || !stbtt_GetGlyphBox(latin.info, latin.glyph('x'), &a, &b, &c, &d))
         return;
-    int W = ex - bx + wide, H = ey - by;
+    int W = ex - bx, H = ey - by;
     std::vector<uint8_t> p((size_t)W * H);
     stbtt_MakeGlyphBitmap(latin.info, p.data(), ex - bx, H, W, sx * K, sy * K, g);
-    widen(p, W, H, wide, false);
     int y0 = std::max(0, (int)(-.65f * d * sy * K) - by), y1 = std::min(H, (int)(-.35f * d * sy * K) - by);
     if (y1 <= y0)
         return;
@@ -132,51 +144,30 @@ const TypeFace::Fit &TypeFace::fit(int code, int S) {
         return it->second;
     Fit &o = fits[code << 10 | S];
     const int K = parts(S), g = latin.glyph(code);
-    const float em = stbtt_ScaleForMappingEmToPixels(latin.info, (float)S), add = (float)(int)(FLAT * S * K + .5f) / K;
+    const float em = stbtt_ScaleForMappingEmToPixels(latin.info, (float)S);
     auto whole = [](float v) { return (int)floorf(v + .5f); };
-    auto top = [&](int c) {
-        int x0, y0, x1, y1 = 0;
-        stbtt_GetGlyphBox(latin.info, latin.glyph(c), &x0, &y0, &x1, &y1);
-        return y1;
-    };
-    // heights: the line below, small letters, capitals and long letters all end on whole points
-    const int small = top('x');
-    o.sy = std::max(1.f, whole(small * em + add) - add) / small;
-    int x0, y0, x1, y1;
-    if (stbtt_GetGlyphBox(latin.info, g, &x0, &y0, &x1, &y1) && isalnum(code) && !strchr("tfij", code)) {
-        int t = y1, low = y0 < 0 && y0 * em > -.04f * S ? y0 : 0;
-        for (int c : {'x', 'H', 'l'})
-            if (abs(y1 - top(c)) * em < .035f * S) {
-                t = top(c);
-                break;
-            }
-        o.sy = std::max(1.f, whole(t * em + add) - add) / (y1 - low);
-        o.y = whole(low * o.sy * K); // round letters reach a little below the line: up
-    }
-    // strokes: as wide as a whole number of points
+    // All letters get the same height factor, one that brings the small ones to whole points. Round letters reach a
+    // little over the lines, as the font has it: moving them would lift the straight strokes of a u or d off the line.
+    int x0, y0, x1, small = 1;
+    stbtt_GetGlyphBox(latin.info, latin.glyph('x'), &x0, &y0, &x1, &small);
+    o.sy = (float)std::max(1, whole(small * em)) / small;
     int first, last, stroke, left, right;
-    if (!strokes.count(S)) {
-        int w = (int)(THICK * S * K + .5f);
-        upright(latin.glyph('l'), em * narrow, o.sy, w, S, first, last, stroke, left, right);
-        strokes[S] = std::max(0, w + (stroke ? std::max(1, whole((float)stroke / K)) * K - stroke : 0));
-    }
-    o.wide = strokes[S];
     o.sx = em * narrow;
     int adv, lsb;
     stbtt_GetGlyphHMetrics(latin.info, g, &adv, &lsb);
-    float width = adv * o.sx * K + o.wide + .012f * S * K; // in parts, with a little air
-    upright(g, o.sx, o.sy, o.wide, S, first, last, stroke, left, right);
+    float width = adv * o.sx * K + AIR * S * K; // in parts, with a little air
+    upright(g, o.sx, o.sy, S, first, last, stroke, left, right);
     if (code == '"' || code == '\'' || code == OPEN) {
         o.x = whole(EDGE * S) * K - left;
         o.advance = whole((right - left) / (float)K + 2 * EDGE * S);
     } else if (first < 0 || !isalpha(code)) {
-        o.x = whole((left + .006f * S * K) / K) * K - left;
+        o.x = whole((left + AIR / 2 * S * K) / K) * K - left;
         o.advance = std::max(1, whole(width / K));
     } else {
-        const float before = first + .006f * S * K, after = width - .006f * S * K - last;
+        const float before = first + AIR / 2 * S * K, after = width - AIR / 2 * S * K - last;
         if (last > first) { // the distance between the strokes too
             o.sx *= (float)std::max(1, whole((last - first) / (float)K)) * K / (last - first);
-            upright(g, o.sx, o.sy, o.wide, S, first, last, stroke, left, right);
+            upright(g, o.sx, o.sy, S, first, last, stroke, left, right);
         }
         const int start = whole(before / K);
         o.x = start * K - first;
@@ -193,8 +184,9 @@ float TypeFace::advance(int code, int next, float zoom) {
                          .5f);
     return n / zoom;
 }
-const TypeFace::Letter *TypeFace::letter(int code, bool nat, bool bold, float size, float X, float Y, float &px,
+const TypeFace::Letter *TypeFace::letter(int code, Style style, bool bold, float size, float X, float Y, float &px,
                                          float &py) {
+    const bool nat = style == NATURAL;
     File &f = nat ? latin : main;
     int g = f.glyph(code);
     if (!g)
@@ -205,7 +197,7 @@ const TypeFace::Letter *TypeFace::letter(int code, bool nat, bool bold, float si
     const int part = quarter & 3;
     px = (float)(quarter >> 2);
     py = floorf(Y + .5f);
-    uint64_t key = (uint64_t)code << 16 | S << 4 | part << 2 | (int)bold << 1 | (int)nat;
+    uint64_t key = (uint64_t)code << 16 | S << 5 | part << 3 | (int)bold << 2 | (int)style;
     auto it = made.find(key);
     if (it == made.end()) {
         if (made.size() > 4000)
@@ -214,20 +206,21 @@ const TypeFace::Letter *TypeFace::letter(int code, bool nat, bool bold, float si
         // Drawn some times larger, strengthened there and then brought down: all strokes get the same weight.
         const int K = parts(S);
         float em = stbtt_ScaleForMappingEmToPixels(f.info, (float)S), sx = em, sy = em, x0, y0 = BASE * S;
-        int tx = (int)((THICK + (bold ? BOLD : 0)) * S * K + .5f), ty = (int)(FLAT * S * K + .5f);
+        int tx = (int)(((style == JAPANESE ? THICK : 0) + (bold ? BOLD : 0)) * S * K + .5f),
+            ty = (int)((style == JAPANESE ? FLAT : 0) * S * K + .5f);
         int adv, lsb;
         stbtt_GetGlyphHMetrics(f.info, g, &adv, &lsb);
         if (nat) {
             const Fit &t = fit(code, S);
             sx = t.sx;
             sy = t.sy;
-            tx = t.wide + (bold ? (int)(BOLD * S * K + .5f) : 0);
+            tx = (bold ? (int)(BOLD * S * K + .5f) : 0);
             x0 = (float)t.x / K;
-            y0 = floorf(y0 + .5f) + (float)t.y / K;
+            y0 = floorf(y0 + .5f);
         } else if (code == OPEN) // stands at the right side of a wide place in the font
             x0 = .1f * S - lsb * em;
         else
-            x0 = ((code > 255 ? S : S / 2.f) - adv * em - THICK * S) / 2;
+            x0 = ((code > 255 ? S : S / 2.f) - adv * em - (style == JAPANESE ? THICK * S : 0)) / 2;
         int bx, by, ex, ey;
         stbtt_GetGlyphBitmapBox(f.info, g, sx * K, sy * K, &bx, &by, &ex, &ey);
         if (ex > bx && ey > by) {

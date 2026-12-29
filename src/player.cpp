@@ -1559,9 +1559,9 @@ void Player::glyph(int code, int x, int y, uint32_t col, float a) {
     cv.ops.back().mono = true;
     cv.ops.back().col = col & 0xffffff;
 }
-void Player::sharp(int code, bool natural, float x, float y, uint32_t col, float a, bool bold, bool shadow) {
+void Player::sharp(int code, TypeFace::Style style, float x, float y, uint32_t col, float a, bool bold, bool shadow) {
     float px, py;
-    auto L = face->letter(code, natural, bold, 16 * zoom, x * zoom, y * zoom, px, py);
+    auto L = face->letter(code, style, bold, 16 * zoom, x * zoom, y * zoom, px, py);
     if (!L || !L->body)
         return;
     Op o;
@@ -1734,6 +1734,7 @@ int Player::say(const std::string &s, int x, int y, uint32_t col, float a, int l
     bool bold = false, fixed = false;
     int last = 0;
     const bool natural = face && (english_ || TypeFace::western(s));
+    const auto style = TypeFace::japanese(s) ? TypeFace::JAPANESE : TypeFace::PLAIN;
     (void)wrap;
     while (w.next()) {
         if (w.kind == 1) {
@@ -1748,7 +1749,7 @@ int Player::say(const std::string &s, int x, int y, uint32_t col, float a, int l
                        (!fixed && bold && english_ && w.code < 256);
             if (w.code == 0x8140 || w.code == ' ') {
             } else if (face && (nat || face->has(code))) {
-                sharp(code, nat, cx_, (float)y, c, a, bold, sh);
+                sharp(code, nat ? TypeFace::NATURAL : style, cx_, (float)y, c, a, bold, sh);
             } else {
                 int left = !fixed && english_ && w.code < 128 ? inkL[w.code] : 0, X = (int)cx_ - left;
                 if (sh)

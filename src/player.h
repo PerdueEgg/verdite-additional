@@ -229,7 +229,7 @@ struct Player {
     int clipL = 0, clipR = W;
     void askTexts();
     void glyph(int code, int x, int y, uint32_t col, float a);
-    void sharp(int code, bool natural, float x, float y, uint32_t col, float a, bool bold, bool shadow);
+    void sharp(int code, TypeFace::Style style, float x, float y, uint32_t col, float a, bool bold, bool shadow);
     void box(int x, int y, int w, int h);
     bool loadSkin(Disc &d, int font, std::string &err);
     bool saveScreen(Input &in);

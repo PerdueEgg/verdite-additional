@@ -15,17 +15,19 @@ struct TypeFace {
     bool load(const std::string &path) { return main.load(path); }
     bool ok() const { return main.ok(); }
     bool has(int code) { return main.has(code); }
-    float narrow = .77f; // width of the natural letters; lines should get no longer than with the game's own
+    float narrow = .8f; // width of the natural letters; lines should get no longer than with the game's own
     // Western letters with their natural widths, from a second font; the first one has them all equally wide
     bool loadLatin(const std::string &path) { return latin.load(path); }
     bool natural(int code) { return latin.ok() && (code < 128 || code == OPEN) && latin.has(code); }
+    enum Style { JAPANESE, NATURAL, PLAIN }; // PLAIN: a western letter or number with the fixed width
+    static bool japanese(const std::string &s);
     static bool western(const std::string &s); // has letters, but no Japanese
     // Of a natural letter, for a height of 16. zoom: points of the screen for one of the game's. The letters are fitted
     // to the points of the screen, so their widths are whole points there.
     float advance(int code, int next, float zoom);
     // A letter of the game's text (Shift JIS). size is the height of its place on the screen, X and Y the corner of the
     // place there; x and y receive the whole point where the image goes.
-    const Letter *letter(int code, bool natural, bool bold, float size, float X, float Y, float &x, float &y);
+    const Letter *letter(int code, Style style, bool bold, float size, float X, float Y, float &x, float &y);
 
   private:
     struct File {
@@ -43,14 +45,11 @@ struct TypeFace {
     File main, latin;
     struct Fit {              // how a natural letter is brought onto the points of the screen
         float sx = 0, sy = 0; // scale
-        int x = 0, y = 0;     // move, in parts (see parts())
-        int wide = 0;         // stroke added sideways, in parts
+        int x = 0;            // move, in parts (see parts())
         int advance = 0;      // in points
     };
     std::map<int, Fit> fits; // by code and size
-    std::map<int, int> strokes;
     const Fit &fit(int code, int size);
-    void upright(int g, float sx, float sy, int wide, int size, int &first, int &last, int &stroke, int &left,
-                 int &right);
+    void upright(int g, float sx, float sy, int size, int &first, int &last, int &stroke, int &left, int &right);
     std::map<uint64_t, Letter> made;
 };

@@ -2402,6 +2402,7 @@ void KField::sharpWords(const std::string &s, const Mat &m, float x, float y, ui
                         int limit) {
     float grow = sqrtf(fabsf(m.a * m.d - m.b * m.c)); // letters are made for the size they have on the screen
     const bool straight = m.b == 0 && m.c == 0 && m.a > 0 && fabsf(m.a - m.d) < .01f;
+    const auto style = TypeFace::japanese(s) ? TypeFace::JAPANESE : TypeFace::PLAIN;
     int n = 0, last = 0;
     uint32_t A = col >> 24;
     float line = 0;
@@ -2420,7 +2421,8 @@ void KField::sharpWords(const std::string &s, const Mat &m, float x, float y, ui
         float X = x + q.x, Y = y + q.y;
         float px = 0, py = 0, k = 1 / (grow * zoom);
         auto L = q.code >> 16 ? nullptr
-                              : face->letter(code, q.natural, q.bold, 16 / k, straight ? (X * m.a + m.x) * zoom : 0,
+                              : face->letter(code, q.natural ? TypeFace::NATURAL : style, q.bold, 16 / k,
+                                             straight ? (X * m.a + m.x) * zoom : 0,
                                              straight ? (Y * m.d + m.y) * zoom : 0, px, py);
         if (L) {
             if (!L->body)
