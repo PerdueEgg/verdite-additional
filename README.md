@@ -1,6 +1,6 @@
 # Verdite Additional
 
-A PC port of **King's Field Additional** and **King's Field Additional II** (FromSoftware, PSP, 2006), in Japanese or English.
+An AI-driven PC port of **King's Field Additional** and **King's Field Additional II** (FromSoftware, PSP, 2006), in Japanese or English.
 Both games run in one program, without an emulator.
 
 **You need your own copy of the games.** Nothing from the discs is in this repository or in the program. It reads everything from your `.iso` files.
