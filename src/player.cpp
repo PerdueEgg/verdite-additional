@@ -1662,9 +1662,10 @@ int Player::width(const std::string &s, bool own) const {
     bool bold = false, fixed = false;
     while (w.next()) {
         if (w.kind == 1)
-            n += (fixed                              ? w.code > 255 ? 16 : 8
-                  : natural && face->natural(w.code) ? face->advance(w.code, w.i < s.size() ? (unsigned char)s[w.i] : 0)
-                                                     : letter(w.code)) +
+            n += (fixed ? w.code > 255 ? 16 : 8
+                  : natural && face->natural(w.code)
+                      ? face->advance(w.code, w.i < s.size() ? (unsigned char)s[w.i] : 0, zoom)
+                      : letter(w.code)) +
                  (!fixed && bold && english_ && w.code < 256);
         if (w.kind == 7)
             fixed = true;
@@ -1742,7 +1743,7 @@ int Player::say(const std::string &s, int x, int y, uint32_t col, float a, int l
                 break;
             const bool nat = natural && !fixed && face->natural(code);
             float g_ = (fixed ? w.code > 255 ? 16 : 8
-                        : nat ? face->advance(code, w.i < s.size() ? (unsigned char)s[w.i] : 0)
+                        : nat ? face->advance(code, w.i < s.size() ? (unsigned char)s[w.i] : 0, zoom)
                               : letter(w.code)) +
                        (!fixed && bold && english_ && w.code < 256);
             if (w.code == 0x8140 || w.code == ' ') {

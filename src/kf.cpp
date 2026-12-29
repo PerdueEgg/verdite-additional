@@ -2185,7 +2185,7 @@ static std::vector<Piece> pieces(const std::string &s, uint32_t col, float *W = 
 }
 // Gives western letters their natural widths. What stands behind a wider gap, or has no letters in it, keeps its place,
 // so columns and numbers stay below each other.
-static void settle(std::vector<Piece> &v, TypeFace &f, float *W) {
+static void settle(std::vector<Piece> &v, TypeFace &f, float zoom, float *W) {
     float end = 0;
     auto cell = [](const Piece &q) { return q.code > 255 ? 16.f : 8.f; };
     auto blank = [](const Piece &q) { return q.code == ' ' || q.code == 0x8140; };
@@ -2220,7 +2220,7 @@ static void settle(std::vector<Piece> &v, TypeFace &f, float *W) {
             p.natural = f.natural(p.code);
             p.x = x;
             x += first && q == i && open ? 8 // the following lines start below the first letter
-                 : p.natural             ? f.advance(p.code, q + 1 < j ? v[q + 1].code : 0) + (p.bold ? .5f : 0)
+                 : p.natural             ? f.advance(p.code, q + 1 < j ? v[q + 1].code : 0, zoom) + (p.bold ? .5f : 0)
                                          : cell(p);
         }
         if (!letters)
@@ -2242,7 +2242,7 @@ float KField::wide(const std::string &s) const {
     std::string t = filled(s);
     auto v = pieces(t, 0, &w);
     if (face && TypeFace::western(t))
-        settle(v, *face, &w);
+        settle(v, *face, zoom, &w);
     return w;
 }
 int KField::tall(const std::string &s) const {
@@ -2407,7 +2407,7 @@ void KField::sharpWords(const std::string &s, const Mat &m, float x, float y, ui
     float line = 0;
     auto v = pieces(s, col | 0xff000000);
     if (TypeFace::western(s))
-        settle(v, *face, nullptr);
+        settle(v, *face, zoom, nullptr);
     for (auto &q : v) {
         if (n++ >= limit)
             break;
