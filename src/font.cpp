@@ -161,8 +161,11 @@ const TypeFace::Fit &TypeFace::fit(int code, int S) {
         o.x = whole(EDGE * S) * K - left;
         o.advance = whole((right - left) / (float)K + 2 * EDGE * S);
     } else if (first < 0 || !isalpha(code)) {
-        o.x = whole((left + AIR / 2 * S * K) / K) * K - left;
-        o.advance = std::max(1, whole(width / K));
+        const int start = whole((left + AIR / 2 * S * K) / K); // the same with the edges of the letter
+        o.x = start * K - left;
+        o.advance =
+            std::max(1, right > left ? start + (right - left + K - 1) / K + whole((width - AIR / 2 * S * K - right) / K)
+                                     : whole(width / K));
     } else {
         const float before = first + AIR / 2 * S * K, after = width - AIR / 2 * S * K - last;
         if (last > first) { // the distance between the strokes too
@@ -172,6 +175,15 @@ const TypeFace::Fit &TypeFace::fit(int code, int S) {
         const int start = whole(before / K);
         o.x = start * K - first;
         o.advance = std::max(1, start + whole((last - first) / (float)K) + whole(after / K));
+    }
+    // the feet of two letters never meet
+    if (right > left && isalpha(code)) {
+        while (left + o.x < K / 2 + 1) {
+            o.x += K;
+            o.advance++;
+        }
+        while (o.advance * K - (right + o.x) < K / 2 + 1)
+            o.advance++;
     }
     return o;
 }
