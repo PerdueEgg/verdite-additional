@@ -583,6 +583,7 @@ int main(int argc, char **argv) {
     int smoke = argc > 1 && !strcmp(argv[argc - 1], "-smoke") ? 600 : 0;
     while (run) {
         SDL_Event e;
+        static Uint64 moved = 0; // when the mouse was moved last
         while (SDL_PollEvent(&e)) {
             SDL_ConvertEventToRenderCoordinates(r, &e);
             auto at = [&](float x, float y) {
@@ -602,6 +603,7 @@ int main(int argc, char **argv) {
                     break;
                 case SDL_EVENT_MOUSE_MOTION:
                     mouse = true;
+                    moved = SDL_GetTicks();
                     at(e.motion.x, e.motion.y);
                     break;
                 case SDL_EVENT_MOUSE_BUTTON_DOWN:
@@ -676,9 +678,14 @@ int main(int argc, char **argv) {
                         in.ok = true;
                     else if (k == SDLK_ESCAPE || k == SDLK_X || k == SDLK_BACKSPACE)
                         in.back = true;
+#ifndef KFA
                     else if (k == SDLK_TAB || k == SDLK_I)
                         in.items = true;
-#ifdef KFA
+#else
+                    else if (k == SDLK_E)
+                        in.ok = true;
+                    else if (k == SDLK_TAB || k == SDLK_I)
+                        in.tabR = true;
                     else if (k == SDLK_C || k == SDLK_LCTRL)
                         in.attack = true;
                     else if (k == SDLK_V)
@@ -865,6 +872,9 @@ int main(int argc, char **argv) {
             if (!native || !card)
                 SDL_UpdateTexture(t, nullptr, game.out->pixels().data(), 480 * 4);
             bool hide = !mouse || (game.pointer() && mx >= 0 && my >= 0);
+#ifdef KFA
+            hide = hide || (game.exploring() && SDL_GetTicks() - moved > 1500);
+#endif
             if (hide == SDL_CursorVisible()) {
                 if (hide)
                     SDL_HideCursor();

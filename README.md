@@ -37,11 +37,11 @@ The translation is not part of this project. Please report translation problems 
 | | Keyboard | Controller (Xbox) | PSP |
 |---|---|---|---|
 | Move / Choose | Arrow keys, W A S D | D-pad | D-pad |
-| Confirm | Enter, Space, Z | A | Circle |
-| Cancel / Guard | Escape, X, Backspace | B | Cross |
-| Attack | C, Ctrl | X | Square |
+| Interact / Confirm | E, Enter, Space, Z | A | Circle |
+| Cancel / Guard | Right-click, Escape, X, Backspace | B | Cross |
+| Attack | Left-click, C, Ctrl | X | Square |
 | Magic | V | Y | Triangle |
-| Status | E | RB | R |
+| Status | Tab, I | RB | R |
 | Quick Item | Q | LB | L |
 | Map | M | Start | Start |
 | Settings | F1 | | |
@@ -51,7 +51,8 @@ The translation is not part of this project. Please report translation problems 
 | Full Screen | F11 | | |
 | Bug Report | F12 | | |
 
-The mouse works too. Left-click confirms and right-click cancels.
+In menus, text and the town, left-click confirms. In the dungeon it attacks, and E interacts.
+Tab and M also close the screen that they opened.
 On the town map, Cancel opens Status. Inside a place or a puzzle, Cancel leaves it.
 
 ### Picture

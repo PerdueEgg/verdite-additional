@@ -234,11 +234,11 @@ const uint8_t *KField::at(uint32_t o, uint32_t n, int b) const {
         b = blk;
     if (b < 0 || b >= (int)blocks.size())
         return nullptr;
-    Loaded &l = load(b);
+    Loaded &l = loadBlock(b);
     uint32_t a = blocks[b].at;
     return o >= a && o - a + (uint64_t)n <= l.b.size() ? &l.b[o - a] : nullptr;
 }
-KField::Loaded &KField::load(int b) const {
+KField::Loaded &KField::loadBlock(int b) const {
     auto i = cache.find(b);
     if (i != cache.end()) {
         i->second.used = ++clock;
@@ -279,7 +279,7 @@ KField::Loaded &KField::load(int b) const {
 std::shared_ptr<Image> KField::pic(int b, int i) const {
     if (i < 0 || b < 0)
         return nullptr;
-    Loaded &l = load(b);
+    Loaded &l = loadBlock(b);
     auto f = l.pics.find(i);
     if (f != l.pics.end())
         return f->second;
@@ -389,7 +389,7 @@ void KField::effect(int id, int vol, int tone, int times, int gap) {
         if (c != common.end())
             p = c->second;
         else {
-            Loaded &l = load(blk);
+            Loaded &l = loadBlock(blk);
             auto i = l.sounds.find(id);
             if (i == l.sounds.end()) {
                 skipped[-id]++;
@@ -1474,19 +1474,19 @@ void KField::say2(int t) {
     win.wait = true;
     block = TEXT;
 }
-bool KField::buttons(Input &in, int s) {
-    int b = in.up                  ? 0
-            : in.down              ? 1
-            : in.left              ? 2
-            : in.right             ? 3
-            : in.tabL              ? 4
-            : in.tabR              ? 5
-            : in.magic || in.items ? 6
-            : in.attack            ? 7
-            : in.ok || in.click    ? 8
-            : in.back              ? 9
-            : in.map               ? 10
-                                   : -1;
+bool KField::buttons(Input &in, int s) { // s: 0 = walking and fighting, 1 = beside a menu
+    int b = in.up                           ? 0
+            : in.down                       ? 1
+            : in.left                       ? 2
+            : in.right                      ? 3
+            : in.tabL                       ? 4
+            : in.tabR                       ? 5
+            : in.magic || in.items          ? 6
+            : in.attack || (!s && in.click) ? 7 // the mouse button strikes in the dungeon
+            : in.ok || in.click             ? 8
+            : in.back                       ? 9
+            : in.map                        ? 10
+                                            : -1;
     if (b < 0 || !commandOn[s][b])
         return false;
     int c = commandOf[s][b];
@@ -1713,6 +1713,14 @@ void KField::tick30(Input &in) {
             }
         buttons(in, 0);
         return;
+    }
+    if ((in.tabR || in.map) && !calls.empty()) { // the key that opened the status or the map closes it again
+        int b = in.tabR ? 5 : 10;
+        if (commandOn[1][b] && react(commandOf[1][b], -1))
+            return;
+        page = 0;
+        in = Input();
+        in.back = true;
     }
     if (menuOn()) {
         auto m = menu();
@@ -2873,8 +2881,13 @@ void KField::screen(Input &in) {
     } else if (!there)
         sound(8);
     else if (saveUi == 2) {
+        if (!Player::load(saveSel + 1)) { // not our own load(), which reads a part of the disc
+            errors++;
+            lastError = "the save could not be read";
+            sound(8);
+            return;
+        }
         saveUi = 0;
-        load(saveSel + 1);
         sound(0);
     } else {
         remove_utf8(saveFile(saveSel + 1));

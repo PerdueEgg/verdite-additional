@@ -58,6 +58,9 @@ struct KField : Player {
     std::vector<std::string> trail;
     std::string report() const; // for bug reports
     bool reading() const { return block == TEXT; }
+    bool exploring() const {
+        return direct && !regions() && !saveUi && block != TEXT && block != DIALOG;
+    } // no use for a pointer
     std::map<int, long> skipped;
     bool button = false;
     bool trace = false;
@@ -85,7 +88,7 @@ struct KField : Player {
     mutable std::map<int, Loaded> cache;
     mutable long clock = 0;
     int blk = -1;
-    Loaded &load(int b) const;
+    Loaded &loadBlock(int b) const;
     const uint8_t *at(uint32_t o, uint32_t n, int b = -1) const;
     std::shared_ptr<Image> pic(int b, int i) const;
     int blockOf(int s) const;

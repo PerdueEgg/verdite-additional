@@ -15,16 +15,17 @@ English
 
 Controls            Keyboard             Controller (Xbox)  PSP
   Move / Choose     Arrow keys or WASD   D-pad              D-pad
-  Confirm           Enter, Space or Z    A                  Circle
-  Cancel / Guard    Esc, X or Backspace  B                  Cross
-  Attack            C or Ctrl            X                  Square
+  Interact/Confirm  E, Enter or Space    A                  Circle
+  Cancel / Guard    Right-click or Esc   B                  Cross
+  Attack            Left-click or C      X                  Square
   Magic             V                    Y                  Triangle
-  Status            E                    RB                 R
+  Status            Tab                  RB                 R
   Quick Item        Q                    LB                 L
   Map               M                    Start              Start
 
   F1 Settings    F2 Language    F5 Save (Back)    F9 Load    F11 Full Screen    F12 Bug Report
-  Mouse: left-click confirms, right-click cancels.
+  In menus, text and the town, left-click confirms.
+  Tab and M also close the screen that they opened.
 
 Picture
   F1 has the settings. For the look of the PSP, set Resolution to Original.
